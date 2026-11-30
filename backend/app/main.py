@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.app.api.free_research import router as free_research_router
 from backend.app.api.routes import router as api_router
 from backend.app.config import Settings, get_settings
 
@@ -23,6 +24,7 @@ app = FastAPI(
 )
 
 app.include_router(api_router)
+app.include_router(free_research_router)
 
 # 允许前端开发服务器跨域访问；允许来源来自 .env，不使用通配符。
 app.add_middleware(
@@ -125,10 +127,18 @@ def api_status(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
             "exchange_api_can_withdraw": settings.exchange_api_can_withdraw,
             "health_check_dependencies": settings.health_check_dependencies,
         },
-        "available_endpoints": ["/health", "/api/status", "/docs", "/openapi.json"],
+        "available_endpoints": [
+            "/health",
+            "/api/status",
+            "/docs",
+            "/openapi.json",
+            "/api/research/free/agents",
+            "/api/research/free/run",
+            "/api/research/free/status/{session_id}",
+        ],
         "not_yet_implemented": [
             "real-time market data",
-            "AI research agents",
+            "hybrid paid-AI research mode",
             "strategy engine",
             "decision and risk engine",
             "demo and live trading",

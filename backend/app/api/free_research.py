@@ -1,0 +1,364 @@
+"""Free Mode 研究运行 API（把 Phase 2 编排器接到 HTTP 层）。
+
+诚实约定（MASTER_PROMPT §19，不可违反）：
+1. 本机数据源全部 UNVERIFIED，本端点的研究会话使用显式标注的测试证据包
+   （data_mode=TEST_SYNTHETIC），**不代表真实行情**；生产研究必须由
+   CentralDataEngine 生成真实快照并走真实 Data Gate。
+2. 模型推理真实发生：5 个 Agent 来自 5 个不同模型家族（本地 Ollama，免费）。
+3. 会话结果仅用于展示；ResearchResult **不构成任何交易授权**，不进入
+   Decision / Risk / OMS。
+4. 同一时刻只允许一个研究会话；未完成时再次触发返回 409。
+5. X-Role 仅为骨架角色来源，见 backend/app/api/__init__.py。
+"""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+
+from backend.app.agents.evidence import EvidenceItem, EvidencePackage, IndicatorSummary
+from backend.app.agents.free_mode import (
+    DataGateResult,
+    FreeModeFlow,
+    ResearchRequest,
+    StaticDataGate,
+)
+from backend.app.api import require_view
+from backend.app.security.rbac import PermissionDenied
+
+router = APIRouter()
+
+TEST_DATA_MODE = "TEST_SYNTHETIC"
+
+_STAGES = [
+    ("data_gate", "Data Gate 前置门禁"),
+    ("independent_analysis", "阶段1 独立分析"),
+    ("peer_review", "阶段2 互相审核"),
+    ("cross_verification", "阶段3 交叉验证"),
+    ("debate", "阶段4 辩论"),
+    ("revision", "阶段5 修订"),
+    ("final_vote", "阶段6 最终投票"),
+    ("finalize", "汇总裁决"),
+]
+
+
+@dataclass
+class _RunState:
+    session_id: str
+    data_mode: str = TEST_DATA_MODE
+    status: str = "RUNNING"          # RUNNING / COMPLETED / FAILED / BLOCKED / WAIT
+    current_stage: str = "data_gate"
+    stages_done: list[str] = field(default_factory=list)
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    finished_at: datetime | None = None
+    rounds: int = 0
+    max_rounds: int = 1
+    records: list[dict[str, Any]] = field(default_factory=list)
+    votes: list[dict[str, Any]] = field(default_factory=list)
+    result: dict[str, Any] | None = None
+    error: str | None = None
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "mode": "FREE",
+            "data_mode": self.data_mode,
+            "status": self.status,
+            "current_stage": self.current_stage,
+            "stage_label": dict(_STAGES).get(self.current_stage, self.current_stage),
+            "stages_done": list(self.stages_done),
+            "rounds": self.rounds,
+            "max_rounds": self.max_rounds,
+            "started_at": self.started_at.isoformat(),
+            "finished_at": self.finished_at.isoformat() if self.finished_at else None,
+            "records": list(self.records),
+            "votes": list(self.votes),
+            "result": self.result,
+            "error": self.error,
+            "disclaimer": (
+                "TEST_SYNTHETIC：证据为测试数据，非真实行情；结果仅展示研究流程，"
+                "不构成交易授权。生产会话须由 CentralDataEngine 提供真实快照。"
+            ),
+        }
+
+
+_LOCK = threading.Lock()
+_SESSIONS: dict[str, _RunState] = {}
+_ACTIVE: _RunState | None = None
+
+
+def _role_or_403(role: str) -> None:
+    try:
+        require_view(role)
+    except PermissionDenied as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "RBAC_DENIED", "message": str(exc)},
+        ) from exc
+
+
+def _demo_evidence(snapshot_id: str, data_version: str) -> EvidencePackage:
+    """构造明确标注 TEST_SYNTHETIC 的测试证据包；绝不冒充真实行情。"""
+    now = datetime.now(UTC).isoformat()
+    return EvidencePackage(
+        snapshot_id=snapshot_id,
+        data_version=data_version,
+        symbol="BTC/USDT",
+        exchange="TEST-ONLY",
+        key_market_data=[
+            EvidenceItem(
+                query_id="q-test-price",
+                source="TEST_SYNTHETIC",
+                fact="price=60000, spread=0.05%, liquidity=250000 (合成测试值)",
+                as_of_ts=now,
+                quality_status="UNVERIFIED",
+            ),
+        ],
+        indicators=[
+            IndicatorSummary(
+                name="RSI_14",
+                value="62.5",
+                timeframe="1h",
+                candle_range="last 14 closed candles",
+            ),
+            IndicatorSummary(
+                name="EMA_20",
+                value="59800",
+                timeframe="1h",
+                candle_range="last 20 closed candles",
+            ),
+        ],
+        strategy="demo_trend_follow (TEST)",
+        entry_zone=("59800", "60200"),
+        take_profit="61500",
+        stop_loss="59000",
+        risk_metrics={"risk_per_trade_pct": "0.5", "max_daily_loss_pct": "1.0"},
+        sources=["TEST_SYNTHETIC"],
+        query_ids=["q-test-price"],
+    )
+
+
+def _record_to_dict(rec: Any) -> dict[str, Any]:
+    """StageRecord → 可 JSON 化摘要；完整内容留在服务端，接口只回显关键计量。"""
+    return {
+        "agent_id": rec.agent_id,
+        "model_id": rec.model_id,
+        "stage": rec.stage,
+        "started_at": rec.started_at.isoformat(),
+        "finished_at": rec.finished_at.isoformat(),
+        "input_tokens": rec.input_tokens,
+        "output_tokens": rec.output_tokens,
+        "api_calls": rec.api_calls,
+        "actual_cost_sgd": str(rec.actual_cost),
+        "summary": (rec.independent_output or rec.final_conclusion)[:240],
+        "dissent_count": len(rec.dissent_evidence),
+    }
+
+
+def _vote_to_dict(vote: Any) -> dict[str, Any]:
+    return {
+        "agent_id": vote.agent_id,
+        "decision": vote.decision,
+        "approval_version": vote.approval_version,
+        "proposal_hash": vote.proposal_hash,
+        "rationale": (vote.rationale or "")[:200],
+        "dissent": (vote.dissent or "")[:200],
+    }
+
+
+def _flow_factory(max_rounds: int) -> FreeModeFlow:
+    """生产装配：5 个不同模型家族的本地免费 Agent。
+
+    测试可通过替换本函数注入 Mock Agent，不触发任何模型调用。
+    """
+    from backend.app.agents.local_adapter import build_free_agents
+
+    agents, _scheduler = build_free_agents()
+    gate = StaticDataGate(
+        DataGateResult(
+            status="ALLOW",
+            reasons=("TEST_GATE_FOR_SYNTHETIC_SNAPSHOT",),
+        )
+    )
+    return FreeModeFlow(agents=agents, data_gate=gate, max_rounds=max_rounds)
+
+
+def _execute(state: _RunState, flow: FreeModeFlow, request: ResearchRequest) -> None:
+    """后台线程逐阶段执行六阶段流程，并把进度写入 state（带锁）。"""
+    session = flow.new_session(request)
+
+    def publish(stage: str, done: bool = True) -> None:
+        with _LOCK:
+            state.current_stage = stage
+            if done and stage not in state.stages_done:
+                state.stages_done.append(stage)
+
+    def refresh(session: Any) -> None:
+        with _LOCK:
+            state.records = [_record_to_dict(rec) for rec in session.records]
+            state.votes = [_vote_to_dict(vote) for vote in session.votes]
+            state.rounds = session.rounds
+
+    try:
+        publish("data_gate", done=False)
+        flow.stage_data_gate(session)
+        if session.status in ("BLOCK", "WAIT"):
+            with _LOCK:
+                state.status = session.status
+                state.error = "; ".join(session.reasons) or None
+            return
+        publish("data_gate")
+
+        for stage_name, fn in (
+            ("independent_analysis", flow.stage_independent),
+            ("peer_review", flow.stage_peer_review),
+            ("cross_verification", flow.stage_cross_verify),
+        ):
+            publish(stage_name, done=False)
+            fn(session)
+            refresh(session)
+            publish(stage_name)
+
+        publish("debate", done=False)
+        flow.stage_debate(session)
+        refresh(session)
+        publish("debate")
+
+        publish("revision", done=False)
+        flow.stage_revise(session)
+        session.rounds = 1
+        refresh(session)
+        publish("revision")
+
+        publish("final_vote", done=False)
+        flow.stage_final_vote(session)
+        refresh(session)
+        publish("final_vote")
+
+        result = flow.finalize(session)
+        with _LOCK:
+            state.result = {
+                "status": result.status,
+                "approval_version": result.approval_version,
+                "proposal_hash": result.proposal_hash,
+                "rounds": result.rounds,
+                "reasons": list(result.reasons),
+                "dissent_count": len(result.dissent),
+            }
+            state.status = "COMPLETED" if result.status != "BLOCK" else "BLOCKED"
+            state.finished_at = datetime.now(UTC)
+    except Exception as exc:  # noqa: BLE001 - 失败必须如实呈现，禁止伪造成功
+        with _LOCK:
+            state.status = "FAILED"
+            state.error = f"{type(exc).__name__}: {exc}"
+            state.finished_at = datetime.now(UTC)
+
+
+@router.get("/api/research/free/agents")
+def free_agents(role: str = "viewer") -> dict:
+    """Free Mode 装配状态：5 个 Agent 必须来自 5 个不同模型家族。"""
+    _role_or_403(role)
+    return _agents_payload()
+
+
+def _agents_payload() -> dict:
+    from backend.app.agents.local_adapter import build_free_agents
+
+    try:
+        agents, scheduler = build_free_agents()
+    except Exception as exc:  # noqa: BLE001 - 配置缺失必须如实报告
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "FREE_MODE_NOT_CONFIGURED",
+                "message": str(exc),
+                "hint": "请确认 .env 的 5 个 OLLAMA_MODEL_* 与 ollama 服务已就绪。",
+            },
+        ) from exc
+    return {
+        "mode": "FREE",
+        "assembled": [
+            {
+                "agent_id": a.profile.agent_id,
+                "model_id": a.profile.model_id,
+                "role": a.profile.role,
+            }
+            for a in agents
+        ],
+        "distinct_families": len({a.profile.model_id for a in agents}),
+        "scheduler_models": list(scheduler.loaded_model_ids),
+        "sequential_loading": True,
+        "cost": "free (local Ollama)",
+    }
+
+
+@router.post("/api/research/free/run")
+def free_run(
+    role: str = "viewer",
+    max_rounds: int = 1,
+) -> dict:
+    """启动一次 Free Mode 六阶段研究会话（后台线程，前端轮询 status）。
+
+    证据为 TEST_SYNTHETIC 测试包；模型推理真实发生；结果不构成交易授权。
+    """
+    _role_or_403(role)
+    global _ACTIVE
+    with _LOCK:
+        if _ACTIVE is not None and _ACTIVE.status == "RUNNING":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "RESEARCH_IN_PROGRESS",
+                    "session_id": _ACTIVE.session_id,
+                    "message": "同一时刻只允许一个研究会话；请先等待当前会话完成。",
+                },
+            )
+        session_id = f"RES-{uuid.uuid4().hex[:12]}"
+        rounds = max(1, min(int(max_rounds or 1), 3))
+        state = _RunState(session_id=session_id, max_rounds=rounds)
+        _SESSIONS[session_id] = state
+        _ACTIVE = state
+
+    flow = _flow_factory(rounds)
+    now = datetime.now(UTC)
+    request = ResearchRequest(
+        snapshot_id=f"SNP-TESTSYNTHETIC-{now.strftime('%Y%m%dT%H%M%SZ')}",
+        data_version=f"test-{now.strftime('%Y%m%d%H%M%S')}",
+        symbol="BTC/USDT",
+        evidence=_demo_evidence(
+            f"SNP-TESTSYNTHETIC-{now.strftime('%Y%m%dT%H%M%SZ')}",
+            f"test-{now.strftime('%Y%m%d%H%M%S')}",
+        ),
+    )
+    thread = threading.Thread(
+        target=_execute, args=(state, flow, request), daemon=True, name=session_id
+    )
+    thread.start()
+    return {
+        "session_id": session_id,
+        "status": "RUNNING",
+        "mode": "FREE",
+        "data_mode": TEST_DATA_MODE,
+        "max_rounds": rounds,
+        "poll": f"/api/research/free/status/{session_id}",
+        "note": "证据为测试数据（非真实行情）；模型推理真实发生；结果不构成交易授权。",
+    }
+
+
+@router.get("/api/research/free/status/{session_id}")
+def free_status(session_id: str, role: str = "viewer") -> dict:
+    """查询研究会话进度：阶段、每条记录的真实 token 计量与投票。"""
+    _role_or_403(role)
+    with _LOCK:
+        state = _SESSIONS.get(session_id)
+        if state is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "SESSION_NOT_FOUND", "session_id": session_id},
+            )
+        return state.snapshot()
