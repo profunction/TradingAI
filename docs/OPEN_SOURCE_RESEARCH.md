@@ -26,10 +26,24 @@
 | Wickline | https://github.com/keptaduona/wickline | MIT | 2026-11-28 | 活跃，但仓库 2026-11-13 才创建（282★），属新项目 | GUI 交互范式参考（多周期图、绘图工具、指标面板、回测 UI） | **需 Adapter** | README 确认：Electron 桌面端 + `public/` 纯静态 JS Web 应用 + Node 22 `server.mjs`；**没有 React 组件 / npm SDK / Next.js 插件**。图表底层就是 Lightweight Charts。不能作为本项目主框架；建议自行用 Next.js 复刻其 UI 范式，或 iframe 嵌入独立实例。其数据源（Yahoo 非授权流、Binance/Coinbase/Bybit/OKX、CoinGecko、Deribit）与本项目 Central Data Engine 无关，**禁止把 Wickline 的数据当作已验证数据源**。 |
 | TradingView Lightweight Charts | https://github.com/tradingview/lightweight-charts | Apache-2.0 | 2026-11-27 | 活跃（18.0k★） | 专业 K 线 / 多周期 / 交易标记绘制的核心图表库 | **可直接** | 只是图表渲染库，不含指标计算、回测、订单管理；指标由 TA-Lib / 自研计算后喂给图表。需锁定大版本并固定 API 用法；遵守 TradingView 商标/品牌使用规则（Apache-2.0 不授予商标权）。 |
 | Next.js | https://github.com/vercel/next.js | MIT | 2026-11-29 | 活跃（143.8k★） | Web GUI 前端框架（15 个页面、WebSocket 推送） | **可直接** | 默认分支是 `canary`，必须锁定稳定版；为 Windows 单机自托管使用 `output: 'standalone'`，不依赖 Vercel 专有运行时。 |
-| shadcn/ui | https://github.com/shadcn-ui/ui | MIT | 2026-11-27 | 活跃（129.4k★） | 组件库（表格、表单、对话框、深色模式） | **可直接** | 它不是传统 npm 依赖，而是把组件源码复制进项目；需要制定本地副本的升级/差异合并流程，否则后续版本升级会冲突。**当前实现只沿用了它的 CSS 变量命名约定，`frontend/components/ui/` 仍为空目录，未复制组件源码。** |
+| shadcn/ui | https://github.com/shadcn-ui/ui | MIT | 2026-11-27 | 活跃（129.4k★） | 组件库（表格、表单、对话框、深色模式） | **可直接** | 它不是传统 npm 依赖，而是把组件源码复制进项目；需要制定本地副本的升级/差异合并流程，否则后续版本升级会冲突。**2026-11-30 更新**：已按 shadcn/ui 约定把 `select` / `tabs` / `tooltip` / `command` 四个组件源码写入 `frontend/components/ui/`（底层为 Radix primitives，样式映射本项目 CSS 变量），`components/ui/` 不再为空。未引入其 CLI、未做整包拷贝。 |
 | **KLineChart** | https://github.com/klinecharts/KLineChart | Apache-2.0 | 2026-11-16 | 活跃（4.3k★），TypeScript | **本项目实际采用的 K 线终端核心** | **可直接** | 零第三方依赖、自带 TS 类型。原生提供 16 种绘图工具（`straightLine` / `horizontalStraightLine` / `rayLine` / `segment` / `priceLine` / `priceChannelLine` / `parallelStraightLine` / `fibonacciLine` 等）与 20+ 内置指标（**仅 BBI / BOLL / EMA / MA / SAR / SMA 可叠加主图**，其余走独立副图）。**纯浏览器库**（模块顶层访问 `window`），Next.js 必须动态 `import()` + 只在 `useEffect` 内 `init`，否则 SSR 直接崩。**没有矩形工具**。 |
 | FreqUI | https://github.com/freqtrade/frequi | **GPL-3.0** | 2026-11-29 | 活跃（1.1k★），Vue 3 | 仅作 Freqtrade 配套 UI 的交互参考 | **不推荐** | GPL-3.0 强传染：复制其源码进本项目可能要求整体以 GPL-3.0 开源。技术栈是 Vue 3 + Vuetify，与 Next.js / React 不兼容，无法作为组件嵌入。仅供观察布局思路，**不复制任何代码**。 |
 | Hummingbot Dashboard | https://github.com/hummingbot/dashboard | Apache-2.0 | 2025-10-27 | 活跃但近一年更新稀疏（373★），Python | 仅作 Hummingbot 运维台参考 | **需 Adapter（不嵌入）** | 它是 **Streamlit 应用**，独立进程 + 自带页面，没有可复用的 React 组件，无法嵌入 Next.js；只能 iframe / 反代并列展示，风格与本项目终端不一致，违反「不要简单拼接多个不同风格的 Dashboard」。 |
+
+### 1.1 GUI 组件层的开源组合（2026-11-30 已落地）
+
+规范 §3.1 禁止「简单拼接多个不同风格的 Dashboard」。这条约束针对的是**多个图表/页面级框架互相叠加**，不针对职责互不重叠的库。`/chart` 页面现在的组合方式是：只有一个图表内核、一套设计 token，其余库只提供无样式行为原语，视觉全部由 `app/globals.css` 的 CSS 变量决定，因此不存在风格割裂。
+
+| 层 | 项目（实际安装版本） | 许可证 | 承担的职责 | 明确不承担的职责 |
+| --- | --- | --- | --- | --- |
+| 图表内核 | **KLineChart 10.1.1** | Apache-2.0 | K 线绘制、内置指标计算、16 种绘图 overlay、十字光标 | 不做布局、不做工具栏、不管主题 |
+| 控件原语 | **Radix UI** `react-tabs` 1.2.1 / `react-select` 2.4.1 / `react-tooltip` 1.4.1 | MIT | `role="tablist"` / `role="listbox"` 语义、roving tabindex、方向键、焦点陷阱、浮层碰撞检测 | **不带任何样式**，只输出 `data-state` / `data-side` 供 CSS 驱动 |
+| 命令面板 | **cmdk 1.1.1** | MIT | ⌘K 模糊搜索（`command-score`）、↑↓ 轮转、Enter 执行、分组 | 不自建模态层（其 `Command.Dialog` 的 `overlayClassName` / `contentClassName` 在 1.1.1 的 `.d.ts` 中未声明，本项目改用 fixed 浮层，不用 `@ts-expect-error` 掩盖） |
+| 设计 token | **shadcn/ui 约定** | MIT | `--card` / `--muted` / `--primary` / `--border` … 变量命名与 `cn()` 合并工具 | 不引入其 CLI，不整包拷贝源码 |
+| 图标 | **lucide-react** | ISC | 单调线性图标 | — |
+
+落地文件：`frontend/components/ui/{tabs,select,tooltip,command}.tsx`、`frontend/components/charts/ChartCommandPalette.tsx`、`frontend/components/charts/KLineChartTerminal.tsx`。
 
 ## 2. AI 框架
 
@@ -74,7 +88,7 @@
 | # | 项目 | 结论 | 必须采取的替代/缓解措施 | 决策阶段 |
 | --- | --- | --- | --- | --- |
 | 1 | **Redis 8+** | **不可直接采用**（RSALv2 / SSPLv1 / AGPLv3，非 BSD） | **当前 compose 已用 `redis:7.2-alpine`（BSD-3），合规，短期保留；禁止升级 8.x**。长期迁移 Valkey（BSD-3-Clause，https://github.com/valkey-io/valkey）；配置统一用 `REDIS_URL` 兼容变量。已在 `ARCHITECTURE.md` 中落实。 | Phase 1 定案 |
-| 2 | **Wickline** | 不能作为本项目 GUI 框架（Electron + 静态 JS，无组件化嵌入 API；新项目） | 主框架用 **Next.js + KLineChart（主图表）+ shadcn/ui 设计 token**；Wickline 仅作 UI 范式参考，不嵌入、不接其数据源。**2026-11-30 已落地**：`frontend/components/charts/KLineChartTerminal.tsx` 取代 lightweight-charts 作为主图表。 | Phase 1 定案 / 已实施 |
+| 2 | **Wickline** | 不能作为本项目 GUI 框架（Electron + 静态 JS，无组件化嵌入 API；新项目） | 主框架用 **Next.js + KLineChart（主图表）+ Radix/cmdk（控件层）+ shadcn/ui 设计 token**；Wickline 仅作 UI 范式参考，不嵌入、不接其数据源。**2026-11-30 已落地**：`KLineChartTerminal.tsx` 取代 lightweight-charts 作为主图表，工具栏改用 Radix Tabs / Select / Tooltip + cmdk ⌘K 命令面板。 | Phase 1 定案 / 已实施 |
 | 3 | **TradingAgents（当前形态）** | 不作为核心多 Agent 引擎（TypeScript CLI + Tauric API key 依赖，与 Free Mode 零费用冲突） | 用 **LangGraph** 自建六阶段图；参考其 agent/skill 分类与「每个数字标来源」的证据风格。 | Phase 1 定案 |
 | 4 | **TimescaleDB 的 `tsl/` 部分** | 许可证风险（Timescale License，非 OSI） | 默认用原生 PostgreSQL 分区 + 保留策略；若启用 TimescaleDB，只使用 Apache-2.0 部分，并做许可证复核。 | Phase 1 定案 / 复核在 Phase 6 |
 | 5 | **OctoBot / Freqtrade / FreqAI / NFI（GPL-3.0）** | 不得复制源码进本项目核心代码库 | 仅作独立进程 + 信号桥接（Adapter），或只借鉴概念自研；许可证影响由 legal-advisor 出具结论。 | Phase 4 前复核 |

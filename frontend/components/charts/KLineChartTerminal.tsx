@@ -1,6 +1,12 @@
 "use client";
 
-// 专业 K 线终端 —— 基于 KLineChart 10（Apache-2.0，零依赖，4.3k★）。
+// 专业 K 线终端 —— 图表内核 KLineChart 10（Apache-2.0，零依赖，4.3k★），
+// 外壳组件层组合 Radix UI primitives（MIT）与 cmdk（MIT），设计 token 沿用
+// shadcn/ui 的 CSS 变量约定。四个项目职责互不重叠，不是四套 Dashboard 拼接：
+//   KLineChart  → 画布 / K 线 / 指标 / 绘图工具
+//   Radix Tabs  → 三组控件的可访问切换（roving tabindex + aria-controls）
+//   Radix Select→ 周期切换（系统原生下拉无法套 CSS 变量）
+//   Radix Tooltip / cmdk → 绘图工具释义 / ⌘K 命令面板
 //
 // 选型依据（docs/OPEN_SOURCE_RESEARCH.md §1）：
 //   KLineChart 原生提供绘图工具（趋势线 / 水平线 / 射线 / 线段 / 平行通道 / 斐波那契）
@@ -15,9 +21,19 @@
 //   3. 指标由 KLineChart 基于已收盘 K 线计算，不在前端补未来数据。
 //   4. 切换周期 / 指标 / 主题会重建图表实例，已绘制的图形随之重置（不同周期坐标本就不同）。
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Chart as KLineChartInstance, KLineData, Period } from "klinecharts";
 
+import { ChartCommandPalette, type PaletteAction } from "@/components/charts/ChartCommandPalette";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -33,14 +49,14 @@ type SubIndicator = (typeof SUB_INDICATORS)[number];
 
 /** 官方内置 overlay 共 16 种，这里取交易分析最常用的 8 种。 */
 const DRAWING_TOOLS = [
-  { name: "horizontalStraightLine", labelKey: "chart.drawHLine" },
-  { name: "verticalStraightLine", labelKey: "chart.drawVLine" },
-  { name: "straightLine", labelKey: "chart.drawTrendLine" },
-  { name: "rayLine", labelKey: "chart.drawRay" },
-  { name: "segment", labelKey: "chart.drawSegment" },
-  { name: "priceLine", labelKey: "chart.drawPriceLine" },
-  { name: "priceChannelLine", labelKey: "chart.drawChannel" },
-  { name: "fibonacciLine", labelKey: "chart.drawFibonacci" },
+  { name: "horizontalStraightLine", labelKey: "chart.drawHLine", tipKey: "chart.tipHLine" },
+  { name: "verticalStraightLine", labelKey: "chart.drawVLine", tipKey: "chart.tipVLine" },
+  { name: "straightLine", labelKey: "chart.drawTrendLine", tipKey: "chart.tipTrendLine" },
+  { name: "rayLine", labelKey: "chart.drawRay", tipKey: "chart.tipRay" },
+  { name: "segment", labelKey: "chart.drawSegment", tipKey: "chart.tipSegment" },
+  { name: "priceLine", labelKey: "chart.drawPriceLine", tipKey: "chart.tipPriceLine" },
+  { name: "priceChannelLine", labelKey: "chart.drawChannel", tipKey: "chart.tipChannel" },
+  { name: "fibonacciLine", labelKey: "chart.drawFibonacci", tipKey: "chart.tipFibonacci" },
 ] as const;
 
 const LEVEL_COLORS: Record<LevelKind, string> = {
@@ -124,6 +140,7 @@ export function KLineChartTerminal({
   const [subActive, setSubActive] = useState<SubIndicator[]>(["VOL", "MACD"]);
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const hasData = candles.length > 0;
   // 数组状态在依赖里用稳定字符串表示，避免引用变化触发重建。
@@ -266,8 +283,98 @@ export function KLineChartTerminal({
     setActiveTool(null);
   };
 
+  const selectTimeframe = useCallback(
+    (value: string) => {
+      setTimeframe(value);
+      onTimeframeChange?.(value);
+    },
+    [onTimeframeChange],
+  );
+
+  // ⌘K / Ctrl+K 打开命令面板。用 document 监听而不是包一层输入框，
+  // 保证焦点在图表 canvas 上时也能唤起。
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((current) => !current);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  // 面板里每一项都绑定真实 state 与真实图表实例方法，没有占位命令。
+  const paletteActions = useMemo<PaletteAction[]>(() => {
+    const items: PaletteAction[] = [];
+    for (const value of timeframes) {
+      items.push({
+        id: `timeframe:${value}`,
+        label: value,
+        group: t("chart.timeframe"),
+        hint: timeframe === value ? "●" : undefined,
+        active: timeframe === value,
+        disabled: !hasData,
+        run: () => selectTimeframe(value),
+      });
+    }
+    for (const name of MAIN_INDICATORS) {
+      items.push({
+        id: `main:${name}`,
+        label: `${name} · ${t("chart.mainIndicators")}`,
+        group: t("chart.mainIndicators"),
+        hint: mainActive.includes(name) ? "●" : undefined,
+        active: mainActive.includes(name),
+        disabled: !hasData,
+        run: () => toggleMain(name),
+      });
+    }
+    for (const name of SUB_INDICATORS) {
+      items.push({
+        id: `sub:${name}`,
+        label: `${name} · ${t("chart.oscillator")}`,
+        group: t("chart.oscillator"),
+        hint: subActive.includes(name) ? "●" : undefined,
+        active: subActive.includes(name),
+        disabled: !hasData,
+        run: () => toggleSub(name),
+      });
+    }
+    for (const tool of DRAWING_TOOLS) {
+      items.push({
+        id: `draw:${tool.name}`,
+        label: t(tool.labelKey),
+        group: t("chart.drawingTools"),
+        hint: activeTool === tool.name ? "●" : undefined,
+        active: activeTool === tool.name,
+        disabled: !hasData,
+        run: () => startDrawing(tool.name),
+      });
+    }
+    items.push({
+      id: "draw:clear",
+      label: t("chart.clearDrawing"),
+      group: t("chart.drawingTools"),
+      disabled: !hasData,
+      run: clearDrawings,
+    });
+    return items;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    timeframes,
+    timeframe,
+    hasData,
+    mainKey,
+    subKey,
+    activeTool,
+    locale,
+    selectTimeframe,
+    t,
+  ]);
+
   return (
-    <section className="space-y-4" aria-label={t("nav.chart")}>
+    <TooltipProvider delayDuration={200}>
+      <section className="space-y-4" aria-label={t("nav.chart")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -279,42 +386,53 @@ export function KLineChartTerminal({
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             {t("chart.timeframe")}
           </p>
-          <div className="flex flex-wrap gap-1">
-            {timeframes.map((value) => (
-              <button
-                key={value}
-                type="button"
-                disabled={!hasData}
-                onClick={() => {
-                  setTimeframe(value);
-                  onTimeframeChange?.(value);
-                }}
-                aria-pressed={timeframe === value}
-                className={cn(
-                  "rounded border px-2 py-1 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                  timeframe === value
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border text-muted-foreground hover:bg-accent",
-                )}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
+          <Select value={timeframe} onValueChange={selectTimeframe} disabled={!hasData}>
+            <SelectTrigger aria-label={t("chart.timeframe")} className="w-[5.5rem]">
+              {/* 显式传 children：Radix SelectValue 默认读取已挂载的 Item 文本，
+                  而弹层未打开时 Item 并未渲染，SSR 首屏会呈现空白。 */}
+              <SelectValue>{timeframe}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {timeframes.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <div className="rounded border bg-card/40 px-3 py-2 text-xs text-muted-foreground">
-          {t("chart.riskReward")}:{" "}
-          <span className="font-mono font-semibold text-foreground">
-            {riskReward === null ? t("common.na") : String(riskReward)}
-          </span>
+        <div className="flex items-center gap-2">
+          <div className="rounded border bg-card/40 px-3 py-2 text-xs text-muted-foreground">
+            {t("chart.riskReward")}:{" "}
+            <span className="font-mono font-semibold text-foreground">
+              {riskReward === null ? t("common.na") : String(riskReward)}
+            </span>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="flex items-center gap-1.5 rounded border border-border px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent"
+              >
+                {t("chart.paletteOpen")}
+                <kbd className="rounded border border-border px-1 font-mono text-[10px]">⌘K</kbd>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t("chart.paletteHint")}</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("chart.mainIndicators")}
-          </p>
+      {/* 三组控件用 Tabs 收敛：平铺会让工具栏吃掉半屏高度。 */}
+      <Tabs defaultValue="overlays">
+        <TabsList>
+          <TabsTrigger value="overlays">{t("chart.mainIndicators")}</TabsTrigger>
+          <TabsTrigger value="oscillators">{t("chart.oscillator")}</TabsTrigger>
+          <TabsTrigger value="drawing">{t("chart.drawingTools")}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overlays">
           <div className="flex flex-wrap gap-1">
             {MAIN_INDICATORS.map((name) => (
               <ToolButton
@@ -326,11 +444,9 @@ export function KLineChartTerminal({
               />
             ))}
           </div>
-        </div>
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("chart.oscillator")}
-          </p>
+        </TabsContent>
+
+        <TabsContent value="oscillators">
           <div className="flex flex-wrap gap-1">
             {SUB_INDICATORS.map((name) => (
               <ToolButton
@@ -342,20 +458,22 @@ export function KLineChartTerminal({
               />
             ))}
           </div>
-        </div>
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("chart.drawingTools")}
-          </p>
+        </TabsContent>
+
+        <TabsContent value="drawing">
           <div className="flex flex-wrap gap-1">
             {DRAWING_TOOLS.map((tool) => (
-              <ToolButton
-                key={tool.name}
-                label={t(tool.labelKey)}
-                active={activeTool === tool.name}
-                disabled={!hasData}
-                onClick={() => startDrawing(tool.name)}
-              />
+              <Tooltip key={tool.name}>
+                <TooltipTrigger asChild>
+                  <ToolButton
+                    label={t(tool.labelKey)}
+                    active={activeTool === tool.name}
+                    disabled={!hasData}
+                    onClick={() => startDrawing(tool.name)}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{t(tool.tipKey)}</TooltipContent>
+              </Tooltip>
             ))}
             <button
               type="button"
@@ -366,8 +484,8 @@ export function KLineChartTerminal({
               {t("chart.clearDrawing")}
             </button>
           </div>
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
 
       {error ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
@@ -424,7 +542,14 @@ export function KLineChartTerminal({
       {!hasData && (
         <p className="font-mono text-xs text-muted-foreground">{t("chart.legendEmpty")}</p>
       )}
-    </section>
+
+      <ChartCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        actions={paletteActions}
+      />
+      </section>
+    </TooltipProvider>
   );
 }
 
