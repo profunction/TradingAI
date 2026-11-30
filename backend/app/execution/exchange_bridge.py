@@ -64,7 +64,8 @@ class ExchangeBridge:
         return (
             f"ExchangeBridge(exchange_id={self.config.exchange_id!r}, "
             f"enabled={self.config.enabled}, verified={self.config.verified}, "
-            f"status={self.status.value}, credentials_from_env={bool(self.config.credential_env_names())})"
+            f"status={self.status.value}, "
+            f"credentials_from_env={bool(self.config.credential_env_names())})"
         )
 
     def describe(self) -> dict[str, Any]:
