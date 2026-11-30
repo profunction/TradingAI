@@ -32,7 +32,10 @@ app.add_middleware(
     ],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    # X-Role 是本地回环环境的角色来源（见 backend/app/api/__init__.py），
+    # 不带此头浏览器预检会失败，导致 Kill Switch 等端点无法调用。
+    # 注意：这不是真实身份认证，公网暴露前必须接入正式身份体系。
+    allow_headers=["Authorization", "Content-Type", "X-Role"],
 )
 
 
