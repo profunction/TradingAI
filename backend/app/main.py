@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.api.free_research import router as free_research_router
+from backend.app.api.llm import router as llm_router
 from backend.app.api.market import router as market_router
 from backend.app.api.routes import router as api_router
 from backend.app.config import Settings, get_settings
@@ -27,6 +28,7 @@ app = FastAPI(
 app.include_router(api_router)
 app.include_router(free_research_router)
 app.include_router(market_router)
+app.include_router(llm_router)
 
 # 允许前端开发服务器跨域访问；允许来源来自 .env，不使用通配符。
 app.add_middleware(
