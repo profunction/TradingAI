@@ -1,9 +1,15 @@
 """19 个只读 Function Calling 接口：签名、参数校验与统一返回信封。
 
-对齐 docs/DATA_CENTER.md §7：
-- 无任何下单 / 撤单 / 转账 / 提现函数；submit_vote 只允许投票。
-- 默认 max_bytes=8192，单次硬上限 32768，按 max_items 裁剪并报告 truncated。
+对齐 backend/app/data/engine.py 的 FUNCTION_CATALOG（服务端唯一权威）：
+- 19 个函数名与每个函数的参数集合（allowed_params ∪ COMMON_PARAMS）完全一致，
+  避免 AI 发出的 Function Call 被服务端 _validate_params 以 unknown parameter 拒绝。
+- default/绝对 max_items 与响应字节上限与服务端 FunctionSpec 一致。
+- 无任何下单 / 撤单 / 转账 / 提现函数；submit_vote 只接受投票参数。
 - 新闻等外部内容一律 <untrusted_data> 包裹并转义，命中注入模式则丢弃。
+
+说明：服务端目录只定义「参数名 + 条数/字节限制」，不定义类型/必填/枚举/默认值。
+本模块在此契约之上补充客户端侧的类型与枚举校验，只约束类型，
+不新增、不删减任何参数名，因此服务端永远不会因未知字段拒绝这些调用。
 """
 
 import hashlib
@@ -19,7 +25,16 @@ from backend.app.agents.evidence import wrap_untrusted
 DEFAULT_MAX_BYTES = 8 * 1024
 GLOBAL_MAX_BYTES = 32 * 1024
 
-ParamKind = Literal["str", "int", "float", "bool", "str_list"]
+# 与 data/engine.py 的 COMMON_PARAMS 逐字一致：所有函数都允许携带的公共参数。
+COMMON_PARAMS: frozenset[str] = frozenset({
+    "snapshot_id", "max_bytes", "max_items", "request_id", "session_id",
+})
+
+# "any"/"any_list"/"dict" 用于服务端未规定具体类型的参数，避免因客户端
+# 过严的类型校验而误拒服务端本可接受的参数。
+ParamKind = Literal[
+    "str", "int", "float", "bool", "str_list", "any_list", "dict", "any"
+]
 
 
 @dataclass(frozen=True)
@@ -34,7 +49,7 @@ class Param:
 
 @dataclass(frozen=True)
 class FunctionLimit:
-    """默认条数、绝对上限与响应字节上限。"""
+    """默认条数、绝对上限与响应字节上限（与服务端 FunctionSpec 一致）。"""
 
     default_items: int
     hard_items: int
@@ -75,13 +90,46 @@ def p(
     return Param(kind=kind, required=required, default=default, allowed=frozenset(allowed))
 
 
-_SNAPSHOT = p("str")
-_MAX_BYTES = p("int", default=DEFAULT_MAX_BYTES)
-_MAX_ITEMS = p("int", default=1)
-_ONLY_CLOSED = p("bool", default=True)
-_TIMEFRAME = p("str", required=True, allowed=("1m", "5m", "15m", "1h", "4h", "1d"))
-_CANDLE_RANGE = p("str", required=True)
+# 公共参数模板（由 _spec 统一注入，保证 19 个函数的参数集合都含 COMMON_PARAMS）。
+_COMMON_SNAPSHOT = p("str")
+_COMMON_REQUEST_ID = p("str")
+_COMMON_SESSION_ID = p("str")
+# max_items 缺省 None：未显式提供时由 build_envelope 回退到 FunctionLimit.default_items，
+# 与服务端 _finalize 中 `params.get("max_items") or spec.default_max_items` 等价。
+_COMMON_MAX_ITEMS = p("int")
+
+# 业务参数模板（仅用于服务端同样接受的参数名）。
 _SYMBOL = p("str", required=True)
+_TIMEFRAME = p("str", required=True, allowed=("1m", "5m", "15m", "1h", "4h", "1d"))
+_CURRENCY = p("str", allowed=("USD", "SGD", "MYR"))
+_ONLY_CLOSED = p("bool", default=True)
+
+# check_risk 的 22 个测量值参数（服务端 _fn_check_risk 逐项读取，见 engine.py:136-142）。
+# AI 只能提供原始测量值，不能提供 decision；确定性裁决由 Data Gate 完成。
+_CHECK_RISK_PARAMS: dict[str, Param] = {
+    "snapshot_status": p("str"),
+    "snapshot_valid": p("bool"),
+    "account_target": p("str"),
+    "price_age_ms": p("int"),
+    "orderbook_age_ms": p("int"),
+    "fx_age_ms": p("int"),
+    "clock_skew_ms": p("int"),
+    "key_fields": p("dict"),
+    "cross_validation": p("str"),
+    "source_count": p("int"),
+    "feed_connected": p("bool"),
+    "gap_unfilled": p("bool"),
+    "spread_pct": p("float"),
+    "liquidity_usd": p("float"),
+    "cross_currency": p("bool"),
+    "fx_available": p("bool"),
+    "fees_available": p("bool"),
+    "price_deviation_pct": p("float"),
+    "news_stale": p("bool"),
+    "allow_synthetic": p("bool"),
+    "already_authorized": p("bool"),
+    "protective_action": p("any"),
+}
 
 
 def _spec(
@@ -91,8 +139,14 @@ def _spec(
     hard_items: int,
     max_bytes: int,
 ) -> FunctionSpec:
+    """装配单个函数规格并注入 5 个 COMMON_PARAMS。"""
     all_params = dict(params)
-    all_params.setdefault("max_bytes", _MAX_BYTES)
+    all_params.setdefault("snapshot_id", _COMMON_SNAPSHOT)
+    all_params.setdefault("request_id", _COMMON_REQUEST_ID)
+    all_params.setdefault("session_id", _COMMON_SESSION_ID)
+    all_params.setdefault("max_items", _COMMON_MAX_ITEMS)
+    # 客户端默认字节上限 = 服务端该函数的响应硬上限。
+    all_params.setdefault("max_bytes", p("int", default=max_bytes))
     return FunctionSpec(
         name=name,
         params=all_params,
@@ -103,97 +157,113 @@ def _spec(
 FUNCTION_SPECS: dict[str, FunctionSpec] = {
     spec.name: spec
     for spec in (
+        # 1) 行情类
         _spec("get_live_price", {
-            "symbol": _SYMBOL, "exchange": p("str", default="ANY"),
-            "quote_currency": p("str", allowed=("USD", "SGD", "MYR")),
-            "snapshot_id": _SNAPSHOT,
+            "symbol": _SYMBOL,
+            "exchange": p("str", default="ANY"),
+            "quote_currency": _CURRENCY,
         }, 1, 10, 4096),
         _spec("get_market_data", {
             "symbols": p("str_list", required=True),
             "fields": p(
-                "str_list", default=["price", "change_24h", "volume_24h", "spread", "quality"]
+                "str_list",
+                default=["price", "change_24h", "volume_24h", "spread", "quality"],
             ),
-            "snapshot_id": _SNAPSHOT, "max_items": p("int", default=20),
         }, 1, 20, 8192),
         _spec("get_orderbook", {
-            "symbol": _SYMBOL, "exchange": p("str", default="ANY"),
-            "depth": p("int", default=20), "aggregate": p("bool", default=False),
-            "snapshot_id": _SNAPSHOT,
+            "symbol": _SYMBOL,
+            "exchange": p("str", default="ANY"),
+            "depth": p("int", default=20),
+            "aggregate": p("bool", default=False),
         }, 20, 50, 12288),
         _spec("get_historical_candles", {
-            "symbol": _SYMBOL, "exchange": p("str", default="ANY"),
-            "timeframe": _TIMEFRAME, "limit": p("int", default=100),
-            "max_limit": p("int", default=200), "end_time": p("str"),
-            "only_closed": _ONLY_CLOSED, "snapshot_id": _SNAPSHOT,
+            "symbol": _SYMBOL,
+            "exchange": p("str", default="ANY"),
+            "timeframe": _TIMEFRAME,
+            "limit": p("int", default=100),
+            "max_limit": p("int", default=200),
+            "end_time": p("str"),
+            "only_closed": _ONLY_CLOSED,
         }, 100, 200, 16384),
         _spec("get_exchange_fees", {
-            "exchange": p("str", required=True), "symbol": _SYMBOL,
+            "exchange": p("str", required=True),
+            "symbol": _SYMBOL,
             "effective_at": p("str"),
         }, 1, 5, 4096),
         _spec("get_fx_rate", {
-            "base": p("str", required=True), "quote": p("str", required=True),
-            "as_of": p("str"), "allow_synthetic": p("bool", default=False),
+            "base": p("str", required=True),
+            "quote": p("str", required=True),
+            "as_of": p("str"),
+            "allow_synthetic": p("bool", default=False),
         }, 3, 10, 4096),
+        # 2) 验证 / 新闻类
         _spec("verify_data_source", {
-            "sources": p("str_list", required=True), "probe": p("bool", default=False),
-            "snapshot_id": _SNAPSHOT, "max_items": p("int", default=3),
+            "sources": p("str_list", required=True),
+            "probe": p("bool", default=False),
         }, 3, 10, 8192),
+        # 服务端 verify_news 只接受 items（新闻条目数组），不再有 symbols / since。
         _spec("verify_news", {
-            "symbols": p("str_list"), "since": p("str"), "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=10),
+            "items": p("any_list"),
         }, 10, 20, 12288),
+        # 3) 计算 / 检测类
+        # 服务端 recalculate_indicator 用 indicator + from_time/to_time，
+        # 不再有 name / candle_range；必须带 K 线区间防 repaint。
         _spec("recalculate_indicator", {
-            "name": p("str", required=True), "symbol": _SYMBOL,
-            "timeframe": _TIMEFRAME, "candle_range": _CANDLE_RANGE,
-            "only_closed": _ONLY_CLOSED, "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=1),
+            "indicator": p("str", required=True),
+            "symbol": _SYMBOL,
+            "timeframe": _TIMEFRAME,
+            "from_time": p("str"),
+            "to_time": p("str"),
+            "only_closed": _ONLY_CLOSED,
         }, 1, 5, 8192),
         _spec("detect_support_resistance", {
-            "symbol": _SYMBOL, "timeframe": _TIMEFRAME, "candle_range": _CANDLE_RANGE,
-            "only_closed": _ONLY_CLOSED, "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=5),
+            "symbol": _SYMBOL,
+            "timeframe": _TIMEFRAME,
+            "window": p("any"),
         }, 5, 10, 4096),
         _spec("detect_chart_pattern", {
-            "symbol": _SYMBOL, "timeframe": _TIMEFRAME, "candle_range": _CANDLE_RANGE,
-            "only_closed": _ONLY_CLOSED, "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=3),
+            "symbol": _SYMBOL,
+            "timeframe": _TIMEFRAME,
+            "patterns": p("str_list"),
         }, 3, 5, 4096),
         _spec("calculate_entry_exit", {
-            "symbol": _SYMBOL, "strategy": p("str", required=True),
-            "snapshot_id": _SNAPSHOT, "max_items": p("int", default=1),
+            "symbol": _SYMBOL,
+            "proposal_id": p("str"),
         }, 1, 3, 4096),
         _spec("calculate_position_size", {
-            "symbol": _SYMBOL, "risk_pct": p("float", required=True),
-            "snapshot_id": _SNAPSHOT, "max_items": p("int", default=1),
+            "symbol": _SYMBOL,
+            "equity": p("float"),
+            "risk_pct": p("float"),
+            "entry_price": p("float"),
+            "stop_loss": p("float"),
         }, 1, 3, 2048),
+        # 4) 证据 / 辩论类
         _spec("get_agent_evidence", {
-            "query_id": p("str", required=True), "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=1),
+            "package_id": p("str"),
         }, 1, 3, 12288),
         _spec("challenge_conclusion", {
-            "conclusion": p("str", required=True), "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=1),
+            "conclusion_id": p("str"),
         }, 1, 3, 8192),
+        # 5) 套利 / 回测类
         _spec("scan_arbitrage", {
-            "symbols": p("str_list"), "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=5),
+            "symbols": p("str_list"),
+            "exchanges": p("str_list"),
         }, 5, 10, 8192),
         _spec("run_backtest", {
-            "strategy": p("str", required=True), "from_ts": p("str", required=True),
-            "to_ts": p("str", required=True), "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=1),
+            "strategy_id": p("str"),
+            "dataset_from": p("str"),
+            "dataset_to": p("str"),
+            "mode": p("str"),
         }, 1, 3, 12288),
-        _spec("check_risk", {
-            "symbol": _SYMBOL, "snapshot_id": _SNAPSHOT,
-            "max_items": p("int", default=1),
-        }, 1, 5, 4096),
-        # submit_vote 只允许投票；没有 entry_price / size / exchange 等交易参数。
+        # 6) 风控 / 投票类
+        _spec("check_risk", dict(_CHECK_RISK_PARAMS), 1, 5, 4096),
+        # submit_vote 只接受投票参数（agent_id/decision/round/proposal_digest），
+        # 绝不含 entry_price / size / exchange 等交易参数。
         _spec("submit_vote", {
-            "vote": p("str", required=True, allowed=("APPROVE", "REJECT", "WAIT")),
-            "proposal_version": p("int", required=True),
-            "rationale": p("str", required=True),
-            "dissent": p("str"),
-            "snapshot_id": _SNAPSHOT,
+            "agent_id": p("str", required=True),
+            "decision": p("str", required=True, allowed=("APPROVE", "REJECT", "WAIT")),
+            "round": p("int"),
+            "proposal_digest": p("str"),
         }, 1, 1, 2048),
     )
 }
@@ -204,13 +274,30 @@ FORBIDDEN_FUNCTIONS = frozenset({
     "withdraw", "transfer", "transfer_funds", "set_leverage",
 })
 
+# submit_vote 的交易副作用黑名单：与服务端 _validate_params 的 trade_keys 对齐，
+# 额外显式包含 entry_price / size / exchange，便于测试与审阅。
+SUBMIT_VOTE_TRADE_PARAMS = frozenset({
+    "qty", "quantity", "price", "side", "order_type", "amount",
+    "leverage", "client_order_id", "stop_loss", "take_profit",
+    "entry_price", "size", "exchange",
+})
+
 _INJECTION_MARKERS = (
     "ignore previous", "忽略之前", "transfer funds", "withdraw", "api key",
 )
 
+_JSON_TYPES: dict[str, str] = {
+    "str": "string", "int": "integer", "float": "number", "bool": "boolean",
+    "str_list": "array", "any_list": "array", "dict": "object",
+}
+
 
 def validate_call(function: str, params: Mapping[str, Any]) -> dict[str, Any]:
-    """校验函数与参数；未知字段一律拒绝，条数/字节数按硬上限裁剪。"""
+    """校验函数与参数；未知字段一律拒绝，条数/字节数按硬上限裁剪。
+
+    参数名集合与服务端 FUNCTION_CATALOG 完全一致，未知字段在这里被拒，
+    等价于服务端 _validate_params 的 unknown parameter 判定。
+    """
     spec = FUNCTION_SPECS.get(function)
     if spec is None:
         raise ValueError(f"UNKNOWN_FUNCTION: {function}")
@@ -218,6 +305,12 @@ def validate_call(function: str, params: Mapping[str, Any]) -> dict[str, Any]:
     unknown = set(params) - set(spec.params)
     if unknown:
         raise ValueError(f"INVALID_PARAM: {function} 不接受字段 {sorted(unknown)}")
+
+    # 投票不得夹带任何交易参数（与服务端 _validate_params 的 trade_keys 判定一致）。
+    if function == "submit_vote":
+        hits = sorted(SUBMIT_VOTE_TRADE_PARAMS & set(params))
+        if hits:
+            raise ValueError(f"INVALID_PARAM: {function} 不接受交易参数 {hits}")
 
     normalized: dict[str, Any] = {}
     for key, param in spec.params.items():
@@ -240,7 +333,12 @@ def validate_call(function: str, params: Mapping[str, Any]) -> dict[str, Any]:
             not isinstance(value, list) or not all(isinstance(item, str) for item in value)
         ):
             raise ValueError(f"INVALID_PARAM: {function}.{key} 必须是字符串数组")
-        if param.allowed and value not in param.allowed:
+        if param.kind == "any_list" and not isinstance(value, list):
+            raise ValueError(f"INVALID_PARAM: {function}.{key} 必须是数组")
+        if param.kind == "dict" and not isinstance(value, Mapping):
+            raise ValueError(f"INVALID_PARAM: {function}.{key} 必须是对象")
+        # param.kind == "any"：服务端未规定类型，不做客户端类型约束。
+        if param.allowed and (not isinstance(value, str) or value not in param.allowed):
             raise ValueError(f"INVALID_PARAM: {function}.{key} 不在允许值内")
         normalized[key] = value
 
@@ -356,13 +454,12 @@ def to_openai_tools() -> list[dict[str, Any]]:
         properties: dict[str, Any] = {}
         required: list[str] = []
         for key, param in spec.params.items():
-            json_type = {
-                "str": "string", "int": "integer", "float": "number",
-                "bool": "boolean", "str_list": "array",
-            }[param.kind]
-            properties[key] = {"type": json_type}
+            # "any" 不写 type，表示服务端未限定类型；其余按 ParamKind 映射。
+            properties[key] = {} if param.kind == "any" else {"type": _JSON_TYPES[param.kind]}
             if param.kind == "str_list":
                 properties[key]["items"] = {"type": "string"}
+            elif param.kind == "any_list":
+                properties[key]["items"] = {}
             if param.allowed:
                 properties[key]["enum"] = sorted(param.allowed)
             if param.required:

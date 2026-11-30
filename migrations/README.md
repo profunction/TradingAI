@@ -120,9 +120,12 @@ Parquet 冷存并写 `audit_logs`**，否则原始 1m 数据不可恢复、连�
 | `003_sources_quality.sql` | `[PG-FALLBACK]` | `fx_rates` 同样改为 RANGE 分区 |
 | `008_views.sql` | `[PG-FALLBACK]` | `candles_1h` / `candles_1d` 改为普通物化表 + 定时 `INSERT ... ON CONFLICT` 刷新；`v_equity_curve` 保持不变 |
 
-> 若后续需要可直接执行的独立降级脚本，请由主理人授权新增
-> `migrations/fallback/` 目录，再由 data-analyst 按 `DATABASE_SCHEMA.md §5.1`
-> 提供原生分区版本；当前交付不包含该目录。
+> **可直接执行的独立降级脚本已提供**：`migrations/fallback/` 目录
+> （`001_pg_partition.sql` / `002_pg_retention.sql` / `003_pg_views.sql` / `README.md`）。
+> 当 Timescale License 未通过法务复核、或目标电脑无法安装 TimescaleDB 时，
+> 用该目录替代主路径 001–009，**两条路径互斥，禁止同时执行**。
+> 功能差异与执行顺序见 `migrations/fallback/README.md`。
+> 上面的 `[PG-FALLBACK]` 注释块仅作主路径内的就地修改提示，不是独立脚本。
 
 降级后**业务表 DDL、快照不可变、幂等 `client_order_id`、Demo/Live 资金隔离约束
 与 `docs/METRICS.md` 指标口径完全不变**，仅替换时序专用语句。

@@ -9,7 +9,8 @@
 > 本机为云端开发环境，**未安装 pydantic / pydantic-settings / fastapi，
 > 未启动任何服务，也未做任何真实连通验证**；本文描述的是「代码怎么读配置」，
 > 不是「已经跑通」。目标电脑的实际验证见 `docs/INSTALL.md` 与 `docs/DEPLOYMENT.md`。
-> 本文不修改 `.env.example`（当前任务只允许新增指定交付文件），文末列出**模板缺口**。
+> 本文不修改 `.env.example`；模板已补齐 10 个模型 ID 变量（§9.2 对齐项 #1 已修复），
+> 数量口径按当前代码实测，文末 §9.3 保留未验证项。
 
 ---
 
@@ -73,20 +74,24 @@ curl http://127.0.0.1:8000/api/status
 
 | 口径 | 数量 | 说明 |
 | --- | --- | --- |
-| `.env.example` 中的配置键 | **50** | 本文 §4 逐项说明 |
+| `.env.example` 中的配置键 | **60** | 本文 §4（50 项）+ §5（10 项）逐项说明 |
 | `backend/app/config.py` 的 `Settings` 字段 | **46** | 与任务描述中「46 个字段」对应；46 个字段在模板中**均有同名键**（已脚本校验） |
 | 仅 docker-compose 服务使用、应用不读取 | **4** | `LANGFUSE_NEXTAUTH_SECRET`、`LANGFUSE_SALT`、`GRAFANA_ADMIN_USER`、`GRAFANA_ADMIN_PASSWORD` |
-| 代码读取但模板**未列出**的变量 | **10+** | 见 §5，属于模板缺口，不是「已配置」 |
+| 模板已列出但 `Settings` **未声明**的模型 ID 变量 | **10** | 5 个 `OLLAMA_MODEL_*` + 5 个 `MODEL_*`，见 §5；由代码经 `os.environ` 显式读取 |
 
-> 因此「46」与「50」不是矛盾：46 是应用进程实际读取的字段数，
-> 50 是模板键总数（含 4 个容器服务专用键）。
-> `Settings` 配置了 `extra="ignore"`，4 个容器键即使被应用进程读到也会被安全忽略。
+> 因此「46」与「60」不是矛盾：**60 = 46（Settings 字段）+ 4（容器专用）+ 10（模型 ID 变量）**，
+> 已用脚本对当前 `.env.example` 与 `config.py` 实测校验，三者之和严格等于 60。
+> `Settings` 配置了 `extra="ignore"`：4 个容器键与 10 个模型 ID 变量都不属于 `Settings` 字段，
+> 前者被安全忽略，后者由 `local_adapter.py` / `cloud_adapter.py` 直接读环境变量，不受 `extra` 影响。
+> 模板补齐前 §5 曾是「模板缺口」，#15 落地 / 主理人裁决后已修复（见 §9.2 对齐项 #1）。
 
 ---
 
-## 4. 逐项配置说明（50 项）
+## 4. 逐项配置说明（50 项：46 个 `Settings` 字段 + 4 个容器专用键）
 
 「敏感」列：值为 `是` 表示密钥/密码/凭据，**禁止写进仓库、日志、AI 对话或截图**。
+另外 10 个模型 ID 变量已补进 `.env.example`（模板合计 60 键），但不是 `Settings` 字段，
+统一在 §5 逐项说明；§4 + §5 合计覆盖模板全部 60 键。
 
 ### 4.1 应用基础（6 项，全部进入 `Settings`）
 
@@ -97,7 +102,7 @@ curl http://127.0.0.1:8000/api/status
 | `LOG_LEVEL` | `str` / `INFO` | 否 | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` |
 | `PHASE` | `int` / `1` | 否 | 骨架阶段标记，`/api/status.phase` 返回 |
 | `STAGE` | `str` / `skeleton` | 否 | 骨架阶段标记，`/api/status.stage` 返回 |
-| `CORS_ORIGINS` | `str` / `http://localhost:3000` | 否 | 逗号分隔的允许来源；`main.py` 按逗号切分，**不使用通配符**。当前 `allow_headers` 未含 `X-Role`（见 `API.md` §1） |
+| `CORS_ORIGINS` | `str` / `http://localhost:3000` | 否 | 逗号分隔的允许来源；`main.py` 按逗号切分，**不使用通配符**。`allow_headers` 已含 `X-Role`（#15 后修复，见 `API.md` §1），但仍非真实身份认证 |
 
 ### 4.2 数据库 / TimescaleDB（7 项，全部进入 `Settings`）
 
@@ -144,7 +149,7 @@ curl http://127.0.0.1:8000/api/status
 > 注意：`backend/app/execution/exchange_bridge.py` 的 `ExchangeConfig` 默认
 > `api_key_env` / `api_secret_env` / `passphrase_env` 都为空字符串，由**调用方显式传入
 > 环境变量名**。也就是说 `.env.example` 里的 `EXCHANGE_API_KEY` 等键目前只是「约定名」，
-> 尚未与 `ExchangeConfig` 完成接线（见 §9 模板缺口 / 待办）。
+> 尚未与 `ExchangeConfig` 完成接线（见 §5.3 与 §9.2 对齐项 #2）。
 
 ### 4.6 付费 AI Key（5 项，全部进入 `Settings`）
 
@@ -246,12 +251,14 @@ Grafana 映射 `127.0.0.1:3002:3000`；`GF_USERS_ALLOW_SIGN_UP="false"`。
 
 ---
 
-## 5. 代码读取但 `.env.example` **未列出**的变量（模板缺口）
+## 5. 模板已列出但 `Settings` 未声明的模型 ID 变量（10 项）
 
-以下是逐文件核对发现的**真实缺口**。它们不是「已配置」，配置缺失时相应能力不可用。
-本任务不允许修改 `.env.example`，故在此登记，建议由主理人安排后续补齐。
+以下 10 个变量**已补进 `.env.example`**（§9.2 对齐项 #1 已修复，模板由 50 键增至 60 键），
+但它们不是 `Settings` 字段：`local_adapter.py` / `cloud_adapter.py` 经 `os.environ` 显式读取，
+`Settings(extra="ignore")` 不影响它们。值仍需在目标电脑按硬件档位改成真实 tag，
+**模板里的默认值只是标识占位，不代表已配置 / 已连通 / 已定价**。
 
-### 5.1 免费本地模型 ID（5 个，**缺失即报错**）
+### 5.1 免费本地模型 ID（5 个，模板已给占位值，**缺失即报错**）
 
 `backend/app/agents/local_adapter.py` 的 `FREE_MODEL_ENV_VARS`：
 
@@ -281,7 +288,7 @@ Grafana 映射 `127.0.0.1:3002:3000`；`GF_USERS_ALLOW_SIGN_UP="false"`。
 | `MODEL_DEEPSEEK` | `deepseek/deepseek-chat` | `DEEPSEEK_API_KEY` |
 | `MODEL_QWEN` | `openai/qwen-plus` | `QWEN_API_KEY` |
 
-### 5.3 其他接线待办
+### 5.3 仍需接线的项（非模板缺口）
 
 - **加密主密钥**：`backend/app/security/crypto.py` 的 `FernetBackend(key_env)` /
   `AesGcmBackend(key_env)` 由调用方传入环境变量名，缺失时明确抛 `CryptoError`，
@@ -338,9 +345,10 @@ Grafana 映射 `127.0.0.1:3002:3000`；`GF_USERS_ALLOW_SIGN_UP="false"`。
 | 防闪烁 | hydration 前同步脚本 `THEME_INIT_SCRIPT` | `frontend/lib/theme-init.ts` |
 
 - 这些是浏览器本地偏好，缺译时回退英文（`Partial` 字典），不请求网络、不生成数据。
-- GUI 十五页面 / 图表 / i18n 由任务 #14 / #17 进行中，
-  **不得因文件存在就宣称全部页面已完成**。
-- 环境变量 `CORS_ORIGINS` 影响前端能否跨域访问后端（见 `API.md` §1 已知限制 1）。
+- GUI 十五页面 / 图表 / i18n 已由任务 #14 / #17 完成（TaskList 均为 `completed`），
+  但**页面存在不等于后端端点已就绪或数据源已连接**，不得据此宣称行情 / Live 可用。
+- 环境变量 `CORS_ORIGINS` 影响前端能否跨域访问后端；`allow_headers` 已含 `X-Role`
+  （见 `API.md` §1），真实浏览器联调仍未验证。
 
 ---
 
@@ -454,7 +462,7 @@ python scripts\probe_sources.py > probe_manifest.json
 | --- | --- | --- | --- |
 | 1 | `.env.example` 缺 10 个模型 ID 变量（§5.1 / §5.2） | Free Mode 启动即报「未配置本地模型名」 | ✅ **已修复**：模板补齐 5 个 `OLLAMA_MODEL_*` + 5 个 `MODEL_*` 付费槽位，注释说明占位值须按目标电脑硬件档位改成真实 tag |
 | 6 | `CORS_ORIGINS` 生效但 `allow_headers` 未含 `X-Role` | 浏览器跨域携带角色头会预检失败 | ✅ **已修复**：`backend/app/main.py` 的 `allow_headers` 加入 `X-Role`，并注明这不是真实身份认证 |
-| 5 | `agents/functions.py` 与 `data/engine.py` 的 19 函数名称一致但参数名不同 | AI 侧工具定义与服务端目录对不上 | 🔧 **修复中**：裁决以服务端 `data/engine.py` 的 `FUNCTION_CATALOG` 为唯一权威，由 AI 侧对齐，并增加一致性断言测试防漂移 |
+| 5 | `agents/functions.py` 与 `data/engine.py` 的 19 函数参数名曾不一致 | AI 侧工具定义与服务端目录对不上，Function Call 会被 `unknown parameter` 拒绝 | 🔧 **代码已重写，#19 验收中**：以服务端 `FUNCTION_CATALOG` 为唯一权威；经 AST 静态核对 19 个函数名与参数集合零差异。本机无 pydantic，新增一致性断言与运行时行为**未验证**，不得宣称已验收 |
 | 4 | `probe_sources.py` 清单 18 条全 `UNVERIFIED`；`data/registry.py` 19 条（17 UNVERIFIED + 2 UNSUPPORTED） | 两套注册表计数与状态不同 | ✅ **裁决**：`data/registry.py` 为运行时权威（Data Gate 与 Query API 以它为准）；`probe_sources.py` 仅作目标电脑「探测清单」，不参与运行时判定。两者用途不同，不合并，但 GUI 展示须以 registry 状态为准 |
 | 3 | `RiskLimits` 与 `GateThresholds` 的点差/流动性单位与阈值不一致（§6.1） | 两道门禁判定口径不同 | ⚠️ **保留但已定性**：两处独立拦截、行为偏保守（任一超限即拒绝），不会导致误放行；**上生产前必须统一为同一单位与同一数值**，属目标电脑验收项 |
 | 2 | `ExchangeConfig` 的凭据环境变量名未与 `EXCHANGE_API_*` 接线 | 交易所能力即使填了 Key 也不会生效 | ⚠️ **保留**：Live 默认锁定、交易所 UNVERIFIED，属 Phase 6 目标电脑接线项，禁止在云端伪造连通 |
@@ -467,7 +475,24 @@ python scripts\probe_sources.py > probe_manifest.json
 - 未启动 Docker / DB / Redis / Ollama / Langfuse / Grafana，所有服务连通性未验证。
 - 未连接任何交易所；Live 成交路径在 OMS 中明确拒绝 / `NotImplementedError`。
 - 未执行 `scripts/detect_hardware.py`，模型档位阈值需在目标电脑实测后调整。
-- 三语言 / 双主题的前端页面完成度由 #14 / #17 决定，本文只记录代码中的常量。
+- GUI 十五页面 / 三语言 / 双主题已由 #14 / #17 完成，但**页面可打开不等于后端端点、
+  数据源探针与 Live 已联通**；真实浏览器联调（含 CORS 携带 `X-Role` 的预检）仍未做。
+- **migrations 全部 9 个 SQL 文件从未在任何 PG16 / TimescaleDB2 实例执行**；
+  `[PG-FALLBACK]` 降级注释内嵌于 `001/002/003/008`（`migrations/README.md` §4 指明位置），
+  亦未实跑。`migrations/fallback/` 独立降级脚本由 #18 补做中，同样未验证。
+- TimescaleDB 2.x 具体小版本、`first/last` 聚合、层级连续聚合（`candles_1d` 基于
+  `candles_1h`）兼容性需实机确认；**Timescale License 法务结论未出**（须 legal-advisor 复核）。
+- RLS 策略里的角色名（`ADMIN/OPERATOR/TRADER/RESEARCHER`）需与
+  `backend/app/security/rbac.py` 最终定义对齐后再启用细粒度策略；`roles` 表只建不预置行。
+- 数据源地区探针、`nc.cli probe` / `verify-region`、24h 心跳、Parquet 归档脚本与
+  `pg_cron` / Windows 任务计划均在目标电脑实现，云端不代跑。
+- 11 态质量枚举中 `UNVERIFIED` 为源级 / 内存默认态，**不入库**，入库前映射为
+  `UNAVAILABLE`；DDL CHECK 保持 10 个可入库态。该映射与 19 行 seed
+  （9 交易所 + 10 辅助源，17 `UNVERIFIED` + 2 `UNSUPPORTED`，全部 `enabled=false`）
+  目前只有静态核对与纯标准库单测覆盖，**未连库验证**。
+- `007_budget_audit.sql` 的 `budget_reservations` / `rate_limit_counters` 两表已建，
+  但落库写入逻辑由 Budget Controller 与 Function Calling 层在后续 Phase 接入；
+  `model_rate_cards` / `roles` 不预置行。
 
 ---
 

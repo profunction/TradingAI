@@ -86,7 +86,7 @@ docker compose ps
 | `POST /api/oms/kill-switch` 用 `admin` 仍 403 | 角色名拼写错误 / 使用了 `ai_agent` | 合法值只有 `viewer` / `operator` / `admin` / `ai_agent`；`ai_agent` 无任何写权限（`assert_no_ai_write`） |
 | `permission_model = "role_only_fallback"` | RBAC 缺少 `Permission.KILL_SWITCH` 时的兼容路径 | 当前 `rbac.py` 已有 `KILL_SWITCH`，正常应为 `"kill_switch"`；出现 fallback 说明代码版本不一致，核对 `ROLE_PERMISSIONS` |
 | `500 {"detail":{"error":"KILL_SWITCH_FAILED"}}` | `oms.kill_switch()` 执行异常 | 查 OMS 状态与审计日志；响应只给异常类型名，不伪造成功 |
-| 浏览器跨域请求带 `X-Role` 被 CORS 拒绝 | `main.py` 的 `allow_headers` 只有 `Authorization` / `Content-Type`（`API.md` §1 已知限制 1） | 骨架仅供本地回环/服务端调用；公网暴露前接入真实身份体系并补齐 CORS 头。**不要用通配符来源绕过** |
+| 浏览器跨域请求带 `X-Role` 被 CORS 拒绝 | `allow_headers` **已含** `X-Role`（`["Authorization","Content-Type","X-Role"]`）；通常是 `CORS_ORIGINS` 与实际前端地址不匹配，或反向代理剥离了请求头 | 核对 `CONFIGURATION.md` §4.1 与 `API.md` §1；`X-Role` 仍只是本地回环角色来源，**公网暴露前必须接入真实身份体系**。**不要用通配符来源绕过** |
 | `/api/status.available_endpoints` 里没有 `/api/oms/*` | Phase 1 静态清单遗留 | 不是端点缺失；以 `/openapi.json` 与 `API.md` §2 为准 |
 | `422 Unprocessable Entity` | 请求头/参数类型校验失败 | 检查 `X-Role` 是否为字符串、路径与动词是否正确 |
 
@@ -116,6 +116,8 @@ curl -sS -X POST http://127.0.0.1:8000/api/oms/kill-switch -H "X-Role: operator"
 | 方案改了但旧审批还在 | 方案正文变化 → `proposal_digest` / `proposal_hash` 变化 → 旧票失效 | 重新投票；`approval_version` 单调递增，`+1` 后旧审批全部作废 |
 | 回测结果异常地好 | 可能 Look-Ahead / 未来数据泄漏 | 用 `backend/app/backtest/validators.py` 的 `assert_no_lookahead` / `check_oos_isolation` / `split_walk_forward` 复核；`get_historical_candles(only_closed=true)` 防止 repaint |
 | 新闻内容含注入指令 | Prompt Injection 命中 | 内容被隔离丢弃并记 `risk_events`（`input_guard` / `data/engine.py`）；**不要静默放行** |
+| `ImportError: cannot import name 'QueryAPI' from backend.app.data` | #15 已补 `backend/app/data/__init__.py` 包级导出（`QueryAPI=CentralDataEngine`、`SourceRegistry=DataSourceRegistry`），报错说明代码版本不一致 | 核对 `__all__` 与 `tests/test_data_engine_integration.py::test_package_level_exports_are_usable`；调用方也可按子模块路径 import（`backend.app.data.engine` 等） |
+| 质量状态为 `UNVERIFIED` 却想直接写入 `market_ticks` | `UNVERIFIED` 是第 11 态（源级 / 内存默认态），**明确不入库** | DDL CHECK 只接受 10 个可入库态；入库前必须显式映射为 `UNAVAILABLE`（见 `migrations/README.md` §5）。19 行 seed 为 17 `UNVERIFIED` + 2 `UNSUPPORTED`，全部 `enabled=false` |
 
 `Data Gate` 判定优先级（不可被 AI 覆盖）：
 **保护性动作例外 → CANCEL → BLOCK → WAIT → ALLOW**。
@@ -138,7 +140,7 @@ python scripts\probe_sources.py > probe_manifest.json
 | 预算耗尽后系统「没自动切回 Free」 | **禁止自动从 Hybrid Live 降级 Free Live** | 设计行为，`auto_downgrade_allowed` 恒 `False`；只有用户明确授权才可切换 |
 | `RateCardMissing` | `model_rate_cards` 缺对应生效时间费率卡 | 录入费率卡（`effective_from`）；**禁止 fallback 到硬编码价格**。LiteLLM `response_cost` 只是事后核对，不能替代调用前预留 |
 | `ModelNotConfigured`（`cloud_adapter`） | 未安装 `litellm`，或某槽位 API Key 为空 | 目标电脑装 `agents` extra；密钥每次从环境变量读取，留空即能力关闭 |
-| 「未配置本地模型名（不硬编码版本）」 | `OLLAMA_MODEL_*` 5 个变量缺失（`CONFIGURATION.md` §5.1） | 按硬件检测档位由用户填写模型名并自行 `ollama pull`；**项目不自动下载模型** |
+| 「未配置本地模型名（不硬编码版本）」 | `OLLAMA_MODEL_*` 5 个变量未生效；`.env.example` 已给占位值，缺失通常因未复制模板或值被清空（`CONFIGURATION.md` §5.1） | 按硬件检测档位由用户填写真实模型 tag 并自行 `ollama pull`；**项目不自动下载模型、不硬编码版本** |
 | 使用率 80% 预警 | `BUDGET_ALERT_THRESHOLD=0.80` | 正常预警，不是错误；检查 `api_usage` 成本归属与 `actual_cost / estimated_cost` 口径 |
 | 费用与预期不符 | 动态费率 / `reasoning_tokens` 计费 | `reasoning_tokens` 无单独费率时按 `output_per_1m_sgd` 计费；核对 `model_rate_cards` 生效时间 |
 
@@ -191,8 +193,8 @@ start.bat
 | `frontend\node_modules` 缺失，前端被跳过 | 未执行 `npm ci` | `cd frontend && npm ci`；`start.bat` 在依赖缺失时会跳过并提示，后端仍可启动 |
 | 3000 端口冲突 | 前端开发服务器与 Langfuse 默认地址都写 3000 | compose 已把 Langfuse 映射到 `127.0.0.1:3001`；若仍冲突，把前端改到 3100 并同步 `CORS_ORIGINS` |
 | 页面不显示任何行情 | **骨架阶段设计行为** | 未验证数据源前禁止显示行情；禁止用虚构数据占位 |
-| 语言/主题切换不生效 | 偏好存在 `localStorage`（`nightbrew-locale` / `nightbrew-theme`） | 清浏览器本地存储重试；主题默认 dark，缺译回退英文。GUI 十五页面由 #14 / #17 进行中，不承诺全部完成 |
-| 浏览器调后端被 CORS 拦截 | `CORS_ORIGINS` 不匹配，或 `X-Role` 未在 `allow_headers` | 核对 `CONFIGURATION.md` §4.1 与 `API.md` §1；公网暴露前接真实身份体系 |
+| 语言/主题切换不生效 | 偏好存在 `localStorage`（`nightbrew-locale` / `nightbrew-theme`） | 清浏览器本地存储重试；主题默认 dark，缺译回退英文。GUI 十五页面 / 图表 / i18n 已由 #14 / #17 完成，但页面存在不代表行情或 Live 已联通 |
+| 浏览器调后端被 CORS 拦截 | `CORS_ORIGINS` 与实际前端地址不匹配（`X-Role` 已在 `allow_headers`） | 核对 `CONFIGURATION.md` §4.1 与 `API.md` §1；公网暴露前接真实身份体系 |
 
 ---
 
@@ -312,11 +314,18 @@ netstat -ano | findstr ":8000"
 | 3 | 五个 `.bat` 脚本、Release workflow、硬件检测均未实跑 | `DEPLOYMENT.md` §9.2 |
 | 4 | OPA `policy.rego` 与 Python 回退一致性未跑 `opa check` / `opa eval` | `DEPLOYMENT.md` §9.1 |
 | 5 | 交易所 API / Live 成交路径未连接（OMS 明确拒绝 / `NotImplementedError`） | `DEPLOYMENT.md` §9.1 |
-| 6 | 所有数据源仍 `UNVERIFIED`；探针清单不是验证结果 | `DEPLOYMENT.md` §9.2 |
+| 6 | 数据源仍全部未验证：运行时权威 `data/registry.py` 为 17 `UNVERIFIED` + 2 `UNSUPPORTED`，全部 `enabled=false`；`probe_sources.py` 的 18 条清单只是探测清单，不是验证结果 | `DEPLOYMENT.md` §9.2、`API.md` §4.5 |
 | 7 | Demo 盯市估值用平均成本，生产需接 Data Engine 实时价格 | `DEPLOYMENT.md` §9.1 |
-| 8 | `agents/functions.py` 依赖 pydantic，本机运行时行为未验证（测试以 skip 标注） | `API.md` §6.3 |
-| 9 | 配置模板缺 10 个模型 ID 变量、两套注册表/阈值口径不一致 | `CONFIGURATION.md` §5 / §9.2 |
+| 8 | `agents/functions.py` 依赖 pydantic，本机运行时行为未验证（测试以 skip 标注）；19 函数参数 schema 已按服务端 `FUNCTION_CATALOG` 重写（AST 静态核对零差异），但 #19 一致性断言测试与 `to_openai_tools()` 运行时行为未验收 | `API.md` §6.3 / §9 |
+| 9 | `RiskLimits` 与 `GateThresholds` 的点差 / 流动性单位与阈值不一致，`ExchangeConfig` 凭据变量未接线 | `CONFIGURATION.md` §9.2 |
 | 10 | 止损不保证成交价；系统不承诺盈利 | `DEPLOYMENT.md` §9.2 |
+| 11 | **migrations 全部 9 个 SQL 文件从未在任何 PG16 / TimescaleDB2 实例执行**；`[PG-FALLBACK]` 降级注释内嵌 `001/002/003/008`，亦未实跑 | `migrations/README.md` §2 / §4 / §7 |
+| 12 | `migrations/fallback/` 独立降级脚本由 #18 补做中（当前 `001_pg_partition.sql` / `002_pg_retention.sql` 未跟踪），未在真实实例执行 | `migrations/README.md` §4、TaskList #18 |
+| 13 | TimescaleDB 2.x 小版本、`first/last` 聚合、层级连续聚合（`candles_1d` 基于 `candles_1h`）兼容性；**Timescale License 法务结论未出** | `migrations/README.md` §7 |
+| 14 | RLS 角色名（`ADMIN/OPERATOR/TRADER/RESEARCHER`）与 `backend/app/security/rbac.py` 对齐；`roles` 表只建不预置行 | `migrations/README.md` §5 / §7 |
+| 15 | 11 态质量枚举（10 可入库 + `UNVERIFIED` 不入库，入库前映射 `UNAVAILABLE`）、19 行 seed、`budget_reservations` / `rate_limit_counters` 两表落库一致性：仅静态核对 + 纯标准库单测，未连库 | `migrations/README.md` §5 / §7、`CONFIGURATION.md` §9.3 |
+| 16 | 数据源地区探针、`nc.cli probe` / `verify-region`、24h 心跳、Parquet 归档与 `pg_cron` / Windows 任务计划均在目标电脑实现，云端不代跑 | `migrations/README.md` §7 |
+| 17 | CORS `allow_headers` 已含 `X-Role`，但真实浏览器联调未做；`X-Role` 仍非身份认证 | `API.md` §1 / §9 |
 
 ---
 
@@ -325,7 +334,7 @@ netstat -ano | findstr ":8000"
 | 文档 | 用途 |
 | --- | --- |
 | `docs/API.md` | 端点、权限、Function Calling 契约 |
-| `docs/CONFIGURATION.md` | 50 项配置逐项说明、模板缺口、配置场景 |
+| `docs/CONFIGURATION.md` | 60 键口径（§4 50 项 + §5 10 项）、对齐项处置、配置场景 |
 | `docs/INSTALL.md` / `docs/DEPLOYMENT.md` | 安装、部署、备份恢复、未验证事项 |
 | `docs/DATA_CENTER.md` | Data Gate 判定表、快照 TTL、19 Function 完整契约 |
 | `docs/DATABASE_SCHEMA.md` | TimescaleDB 降级路径与保留策略 |

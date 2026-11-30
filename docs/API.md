@@ -36,13 +36,14 @@
 | 框架 | FastAPI，`title=Nightbrew AI Trading Terminal API`，`version=0.1.0` |
 | 启动命令 | `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000` |
 | OpenAPI | `/openapi.json`；交互式文档 `/docs`；备用文档 `/redoc` |
-| CORS | `allow_origins` 来自 `CORS_ORIGINS`（默认 `http://localhost:3000`）；`allow_methods=["GET","POST"]`；`allow_headers=["Authorization","Content-Type"]`；`allow_credentials=False` |
+| CORS | `allow_origins` 来自 `CORS_ORIGINS`（默认 `http://localhost:3000`）；`allow_methods=["GET","POST"]`；`allow_headers=["Authorization","Content-Type","X-Role"]`；`allow_credentials=False` |
 | 请求角色来源 | `X-Role` 请求头（**工程骨架，不是身份认证**） |
 | 数据格式 | `application/json`；响应均为 JSON 对象 |
 
-> **已知限制 1**：CORS `allow_headers` 未包含 `X-Role`。浏览器从前端跨域携带该自定义头时，
-> 预检（preflight）可能被拒绝。当前骨架仅供本地回环与服务端调用；公网暴露前必须
-> 接入真实身份体系并补齐 CORS 头（见 §9）。
+> **已修复（原已知限制 1）**：CORS `allow_headers` 已加入 `X-Role`
+> （`["Authorization", "Content-Type", "X-Role"]`），浏览器跨域携带角色头不再因预检失败。
+> 但 `X-Role` **仍只是本地回环的角色来源，不是身份认证**；公网暴露前必须接入正式身份体系，
+> 且该修复尚未做真实浏览器联调验证（见 §9）。
 >
 > **已知限制 2**：`GET /api/status` 的 `available_endpoints` 是 Phase 1 骨架的**静态清单**，
 > 只列 `["/health","/api/status","/docs","/openapi.json"]`，没有包含 Phase 6 新增的
@@ -328,6 +329,11 @@ curl -sS http://127.0.0.1:8000/api/oms/status -H "X-Role: viewer"
   9 个加密交易所（OKX / Coinbase / Kraken / Binance / Luno / Hata / Coinhako /
   Independent Reserve / MX Global）+ 9 个辅助源（CoinGecko / DefiLlama /
   Alternative.me / FRED / MAS / BNM / Securities Commission Malaysia / Official News / FX Rate）。
+- 本端点是**探测清单**（18 条全 `UNVERIFIED`），不参与运行时判定。运行时权威是
+  `backend/app/data/registry.py` 的 `ALL_SPECS` 与
+  `migrations/003_sources_quality.sql` 的 **19 行 seed**（9 交易所 + 10 辅助源，
+  17 `UNVERIFIED` + 2 `UNSUPPORTED`（HATA / MX_GLOBAL），全部 `enabled=false`）。
+  两者用途不同，**GUI 展示须以 registry 状态为准**。
 - `time_endpoint_candidate` / `ws_candidate` 是**能力描述**，不是已验证的真实 URL；
   真实地址由目标电脑按官方文档确认后回填。
 - `network_access: "NONE"` 表示该请求**没有发起任何网络探测**。
@@ -451,6 +457,14 @@ curl -sS http://127.0.0.1:8000/api/exchange/sources -H "X-Role: viewer"
 > 因此其运行时行为（19 项注册表、`build_envelope()` 裁剪、`to_openai_tools()`）
 > 在 `tests/test_data_engine_integration.py` 中以 `skip` 明确标注未验证。
 > 白名单本身由纯标准库的 `input_guard.READ_ONLY_FUNCTIONS` 真实断言覆盖。
+>
+> **参数 schema 已按服务端口径重写（#19 进行中）**：主理人裁决
+> **以服务端 `backend/app/data/engine.py::FUNCTION_CATALOG` 为唯一权威**。
+> 当前 `agents/functions.py` 的 `FUNCTION_SPECS` 已按 19 个函数与参数集合重写，
+> 本文作者以不依赖 pydantic 的 AST 静态核对：19 个函数名、每个函数的
+> `allowed_params ∪ COMMON_PARAMS` 与服务端**零差异**。
+> 但 #19 尚未验收：本机无 pydantic，`to_openai_tools()` / `validate_call()` 的运行时行为
+> 与新增一致性断言测试**未执行**，故不宣称两侧 schema 已在运行时验证通过。
 
 ---
 
@@ -484,7 +498,8 @@ curl -sS http://127.0.0.1:8000/api/exchange/sources -H "X-Role: viewer"
 | 任何下单 / 撤单 / 转账 / 提现端点 | — | **设计上就不允许存在** |
 
 `/api/status` 的 `not_yet_implemented` 字段同样如实列出骨架阶段缺席的能力。
-GUI 页面（15 页）由任务 #14 / #17 进行中，不得因页面存在就宣称后端端点已就绪。
+GUI 十五页面（任务 #14 / #17）已完成，但**页面存在不等于后端端点已就绪**；
+不得因前端能展示就宣称数据源已连接、行情已就绪或 Live 可用。
 
 ---
 
@@ -495,10 +510,12 @@ GUI 页面（15 页）由任务 #14 / #17 进行中，不得因页面存在就�
 | 1 | 5 个 HTTP 端点的真实请求/响应 | 本机无 fastapi / httpx / pydantic，未发请求 | 目标电脑装依赖后运行 `tests/test_api_endpoints.py` 的 `EndpointIntegrationTests` |
 | 2 | `/health` 真实 DB/Redis 探测 | 依赖检查默认关闭；未连真实服务 | `HEALTH_CHECK_DEPENDENCIES=true` + `docker compose up -d` 后请求 `/health` |
 | 3 | Kill Switch 真实撤单与 Live 锁定 | 端点代码存在，未在目标电脑实测 | 目标电脑造未终态订单后触发，核对 `cancelled` 与 `live_locked` |
-| 4 | CORS 携带 `X-Role` 的浏览器预检 | `allow_headers` 未含 `X-Role`（已知限制 1） | 前端联调时验证；公网暴露前必须补真实身份体系 |
-| 5 | 19 Function 的运行时注册表与信封裁剪 | `agents/functions.py` 需 pydantic | 装 pydantic 后运行两个集成测试中的 `skipUnless` 用例 |
-| 6 | 数据源 `VERIFIED` 判定 | 全部来源仍 `UNVERIFIED` | 目标电脑执行 `scripts/probe_sources.py` 并人工签署 `verified_by` |
+| 4 | CORS 携带 `X-Role` 的浏览器预检 | **代码层已修复**：`allow_headers` 已含 `X-Role`；真实浏览器联调未做 | 前端联调时验证；公网暴露前必须补真实身份体系（`X-Role` 仍非身份认证） |
+| 5 | 19 Function 的运行时注册表与信封裁剪 | `agents/functions.py` 需 pydantic | 装 pydantic 后运行两个集成测试中的 `skipUnless` 用例；参数 schema 已按服务端 `FUNCTION_CATALOG` 重写（AST 静态核对 19/19 一致），#19 一致性断言与运行时行为待验收 |
+| 6 | 数据源 `VERIFIED` 判定 | 运行时权威为 `data/registry.py` 的 19 个源：17 `UNVERIFIED` + 2 `UNSUPPORTED`（HATA / MX_GLOBAL），全部 `enabled=false` | 目标电脑执行 `scripts/probe_sources.py` 并人工签署 `verified_by`；`003_sources_quality.sql` 的 19 行 seed 同口径 |
 | 7 | 交易所 API / Live 成交 | 未连接；`LiveAccount._apply_fill` 明确 `NotImplementedError` | Phase 6 后续在目标电脑实测 |
+| 8 | 9 个 migrations SQL 在 PG16 / TimescaleDB2 实例执行 | **从未在任何实例执行**；`[PG-FALLBACK]` 内嵌降级注释亦未实跑 | 目标电脑按 `migrations/README.md` §2 顺序实跑并核对 §6 的 S01–S10 |
+| 9 | 数据中心契约与 DDL 的落库一致性 | 11 态质量枚举（10 可入库 + `UNVERIFIED` 不入库）、`budget_reservations` / `rate_limit_counters` 两表仅静态核对 | 见 `TROUBLESHOOTING.md` §12；Timescale License 法务结论、RLS 角色名与 `security/rbac.py` 对齐、地区探针 / Parquet 归档均待目标电脑验证 |
 
 **结论**：当前 API 是「骨架 + Kill Switch 闭环」的真实实现，
 不是「已联通交易所/行情/AI 的完整交易系统」。
