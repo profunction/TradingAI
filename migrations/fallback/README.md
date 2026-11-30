@@ -6,10 +6,18 @@
 > `docs/CONFIGURATION.md §4.2`
 > 上游任务：#15（主路径 001–009 + `backend/app/data/`）、#18（本目录）
 
-**状态声明**：本目录是**可直接 `psql -f` 执行**的纯 PostgreSQL SQL 规格，
-但**尚未在任何 PostgreSQL 16 实例上实际执行过**。Cloud-First 约束下，本机
-不连真实 DB、不装 Docker/TimescaleDB/pg_cron、不联网、不伪造迁移成功或
-数据源已连通。执行验证由目标 Windows 电脑完成。
+**状态声明**：本目录是**可直接 `psql -f` 执行**的纯 PostgreSQL SQL 规格。
+
+**2026-11-30 本机实跑记录（用户授权的本地准备阶段）**：已在便携
+PostgreSQL 17.12（EDB binaries，`127.0.0.1:5433`，trust 仅限本机回环）按
+§3 顺序执行全部 8 个文件，`ON_ERROR_STOP=1` 下**零错误**；建库对象 54 表 /
+138 索引 / 3 RLS 策略 / 19 行源 seed。S02（快照 payload 不可变 trigger）、
+S03（`client_order_id` 幂等 UNIQUE）、S05（VERIFIED 无证据 CHECK）、
+S07（非法 OHLC CHECK）、S09（受限角色改 `audit_logs` → permission denied）
+实测全部按预期拒绝；S08 demo/live 物理隔离实证。S10 保留策略与主路径
+TimescaleDB 9 SQL 仍未实跑，需目标电脑验收；本机实跑不改变「主路径未验证」
+与「Timescale License 待法务复核」结论。执行验证细节由目标 Windows 电脑
+部署时复核。
 
 主路径 `migrations/README.md §4` 曾把降级实现写成内嵌 `[PG-FALLBACK]` 注释块；
 本目录把它升级为独立可执行脚本。**注释块保留在 001/002/003/008 中作为
@@ -227,10 +235,11 @@ DROP FUNCTION IF EXISTS fn_set_updated_at() CASCADE;
 
 ## 8. 未验证事项（不得当作已完成）
 
-1. **全部 3 个降级 SQL 文件未在任何 PostgreSQL 16 实例执行**；本机按
-   Cloud-First 约束不连真实 DB、不装依赖。静态核对范围：语法结构、
-   表/列/索引/约束名称与主路径一致、函数名与调用顺序一致、无 TimescaleDB
-   专用语句残留。
+1. **降级路径 3 个 SQL + 共用的 5 个主路径文件（004/005/006/007/009）已于
+   2026-11-30 在本机便携 PostgreSQL 17.12（`127.0.0.1:5433`）完整实跑，
+   `ON_ERROR_STOP=1` 零错误**（详见顶部实跑记录，含 S02/S03/S05/S07/S09 实测）；
+   目标电脑仍需按正式部署复跑，并验证 Parquet 归档与每月调度。
+   主路径 TimescaleDB 9 SQL 仍未实跑。
 2. 声明式分区的 `PRIMARY KEY` 必须含分区键（`time`），4 张表均已满足；
    但索引继承、CHECK 传播、`to_regclass(format('%I.%I', current_schema(), ...))`
    在不同 `search_path` 下的行为**需实机确认**。

@@ -154,6 +154,12 @@ Parquet 冷存并写 `audit_logs`**，否则原始 1m 数据不可恢复、连�
 
 ## 6. 验收测试映射（`DATABASE_SCHEMA.md §6`）
 
+> **2026-11-30 本机实测记录（便携 PostgreSQL 17.12 @5433，降级路径，用户授权）**：
+> S01（降级路径变体：8 文件按序 `ON_ERROR_STOP=1` 零错误，54 表/138 索引/3 策略/19 源）、
+> S02、S03、S05、S07、S09 实测全部按预期被数据库拒绝；S04 UNIQUE 约束经表结构确认
+> （`agent_analysis` UNIQUE(session_id, agent_id, stage, round)）；S08 两表物理隔离实证；
+> S10 保留策略未测。主路径 TimescaleDB 实跑与 Timescale License 法务复核仍需目标电脑。
+
 | # | 测试 | 期望 | 当前可验证性 |
 | --- | --- | --- | --- |
 | S01 | 全量迁移在空库执行 | 无错误，所有表 / 索引存在 | 需目标电脑实跑（本机禁止连 DB） |
@@ -174,8 +180,9 @@ Python 侧验收（`DATA_CENTER.md §8` T01–T10）由 `backend/app/data/` 的�
 
 ## 7. 未验证事项（不得当作已完成）
 
-1. **全部 9 个 SQL 文件未在任何 PostgreSQL / TimescaleDB 实例执行**；本机按
-   Cloud-First 约束不连真实 DB、不装依赖。
+1. **主路径 9 个 SQL 未在任何 TimescaleDB 实例执行**；降级路径（§4）已于
+   2026-11-30 在本机便携 PostgreSQL 17.12 完整实跑零错误（见 §6 实测记录），
+   主路径仍需目标电脑验收。
 2. TimescaleDB 2.x 具体小版本、`first/last` 聚合、层级连续聚合
    （`candles_1d` 基于 `candles_1h`）兼容性需实机确认。
 3. Timescale License 法务结论未出；降级方案已内嵌但尚未实跑。
