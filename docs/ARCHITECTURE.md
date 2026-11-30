@@ -87,8 +87,8 @@ flowchart TB
       QG[Quality Gate<br/>去重/异常/缺失/时同步]
       CV[Cross Validator<br/>多源共识]
       SM[Snapshot Manager<br/>不可变 snapshot_id]
-      QA[Query API<br/>Function Calling 白名单]
-      VG[(Data Gate)]
+      QA[Query API<br/>19 个只读 Functions<br/>≤8KB / 上限 32KB]
+      VG[(Data Gate<br/>ALLOW/WAIT/BLOCK/CANCEL)]
       CACHE[(Redis 7.2 / Valkey 热缓存)]
       TS[(PostgreSQL<br/>+ 可选 TimescaleDB)]
     end
@@ -153,7 +153,7 @@ flowchart TB
 
 **数据侧契约对齐（与 data-analyst 的 `DATA_CENTER.md` / `DATABASE_SCHEMA.md` 一致）**：
 - Function Calling 共 19 个，**全部只读**，无下单/撤单/转账函数；默认响应 ≤8KB、硬上限 32KB；每个返回都带 `snapshot_id`、`as_of_ts`、`data_age_ms`、`quality_status`。
-- 数据模型：PG16 + TimescaleDB 2；hypertable = `market_ticks` / `candles` / `orderbook_snapshots` / `fx_rates`；连续聚合 `candles_1h`、`candles_1d`；压缩 + 保留 + Parquet 归档。
+- 数据模型：PG16 + TimescaleDB 2；hypertable = `market_ticks` / `candles` / `orderbook_snapshots` / `fx_rates`；连续聚合 `candles_1h`、`candles_1d`；压缩 + 保留 + Parquet 归档。**若 legal-advisor 判定 Timescale License 不可用，按 `DATABASE_SCHEMA.md` §5.1 降级为原生 PG RANGE(time) 分区 + 保留策略 + 普通物化表；接口与业务表 DDL 不变，不影响 Phase 4/5。**
 - 关键支撑表：`data_source_registry`（默认全 `UNVERIFIED`）、`fx_rates`、`data_quality_events`、`model_rate_cards`、`budget_ledger`、`account_balances`。
 - 所有外部源在目标电脑验证前 `enabled=false`，架构图与 GUI 均不得显示为已连接。
 
@@ -243,7 +243,7 @@ stateDiagram-v2
 | 维度 | OPA Decision Engine（策略授权） | Risk Engine（数值风控） |
 | --- | --- | --- |
 | 形态 | Rego 策略文件，版本化、可单测 | 确定性 Python 规则 + 参数表 |
-| 输入 | `votes[]`、`approval_version`、`snapshot_valid`、`data_gate_pass`、`risk_report`、`budget_ok`、`live_authorized`、`signal_not_expired`、`mode` | 账户净值、持仓、订单簿深度、点差、滑点、成交历史、市场状态 |
+| 输入 | `votes[]`、`approval_version`、`snapshot_valid`、`data_gate ∈ {ALLOW,WAIT,BLOCK,CANCEL}`（仅 `ALLOW` 放行）、`risk_report`、`budget_ok`、`live_authorized`、`signal_not_expired`、`mode` | 账户净值、持仓、订单簿深度、点差、滑点、成交历史、市场状态 |
 | 判定 | 「是否满足全部必要条件」——布尔策略 | 「风险数值是否超限」——计算 + 阈值 |
 | 输出 | `BUY/SELL/HOLD/WAIT/NO TRADE/BLOCK/CANCEL/TAKE PROFIT/STOP LOSS/EMERGENCY EXIT` | `risk_report{pass, violations[]}` + 保护性动作指令 |
 | 能否被 AI 覆盖 | **否** | **否** |

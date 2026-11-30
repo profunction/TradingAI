@@ -1,6 +1,8 @@
 // Overview Dashboard — Phase 1 骨架占位页。
 // 禁止在此页写入任何价格、收益率、AI 投票或成交记录等虚构数据。
 // 下方模块清单仅描述路线图状态（来自 MASTER_PROMPT.md），不代表功能已实现。
+// 专业 K 线后续使用 tradingview/lightweight-charts（Apache-2.0）；
+// Wickline 是 Electron + 静态 JS 应用，无 React 组件/npm SDK，不作为前端框架接入。
 
 type ModuleStatus = "骨架占位" | "未实现";
 

@@ -103,7 +103,15 @@ cd frontend && npm run build
 
 CI（GitHub Actions）会自动执行 Ruff、pytest、前端 build 与 gitleaks 秘密扫描。
 
-## 8. Phase 6 将补充
+## 8. 技术边界（来自开源核查，安装时不可违背）
+
+- Redis 固定 `redis:7.2-alpine`（BSD-3）；**禁止升级到 8.x**（三许可模式）。长期迁移 Valkey 时，应用侧统一使用 `REDIS_URL`，无需改代码。
+- 专业 K 线使用 `tradingview/lightweight-charts`（Apache-2.0）；Wickline 是 Electron + 静态 JS 应用，没有 React 组件 / npm SDK，不能作为前端框架嵌入。
+- LiteLLM 仅使用主许可目录（MIT），不启用 `litellm/enterprise/`；Langfuse 仅使用主目录（MIT Expat），不启用 `ee/` 与 `web/src/ee/`。
+- AI 工具白名单中没有下单接口；下单权只在 OMS。止损与 Kill Switch 走不等待 AI 投票的快速路径。
+- Bridge 类 GPL/AGPL 策略项目（Freqtrade / OctoBot / Hummingbot / NFI）以子进程 + 文件/HTTP 信号桥隔离，不复制源码进核心库。
+
+## 9. Phase 6 将补充
 
 - 硬件检测与本地模型选择。
 - `install.bat` / `start.bat` / `stop.bat` / `update.bat` / `uninstall.bat`。
@@ -111,7 +119,7 @@ CI（GitHub Actions）会自动执行 Ruff、pytest、前端 build 与 gitleaks 
 - 更新前自动备份数据库与配置。
 - 交易所 API 接入验证与 Live 授权流程（Live 默认锁定）。
 
-## 9. 安全与免责声明
+## 10. 安全与免责声明
 
 - 禁止将 API Key、密码、真实资金账户资料或大型模型文件上传 GitHub。
 - 禁止在当前开发电脑安装依赖、Docker、Ollama 或下载大型模型。
