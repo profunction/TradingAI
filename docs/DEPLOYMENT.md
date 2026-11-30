@@ -95,8 +95,8 @@ start.bat
 | 更新 | `update.bat` | 停服 → **备份强制** → `git pull --ff-only` → 重跑 `install.bat` |
 | 卸载 | `uninstall.bat` | 必须输入 `UNINSTALL` 二次确认；默认保留数据、备份、`.env` 与 Ollama 模型 |
 
-**重要**：`stop.bat` 调用的 Kill Switch 端点 `/api/oms/kill-switch` 需要在 API 层实现并在目标电脑实测；
-当前脚本在端点缺失时会打印警告并继续停止本地进程，**不宣称 Kill Switch 已生效**。
+**重要**：`stop.bat` 调用的 Kill Switch 端点 `/api/oms/kill-switch` 已在 API 层实现（`backend/app/api/routes.py`，需 operator/admin + `KILL_SWITCH` 权限，返回真实撤销计数），但**尚未在目标电脑实测**。
+当前脚本在端点不可达时会打印警告并继续停止本地进程，**不宣称 Kill Switch 已生效**；真实撤单与 Live 锁定必须在目标电脑验证。
 
 ---
 
@@ -181,7 +181,7 @@ Alternative.me、FRED、MAS、BNM、Securities Commission Malaysia、官方新�
    `softprops/action-gh-release` 权限与 Tag 触发需在真实仓库验证。
 9. **硬件检测未实跑**：档位阈值来自设计假设，需目标电脑记录真实 RAM / VRAM / 磁盘后调参。
 10. **探针清单非结果**：`probe_sources.py` 只产出清单，所有来源仍是 UNVERIFIED。
-11. **Kill Switch 端点缺失**：`/api/oms/kill-switch` 尚未在 API 层实现，`stop.bat` 的 HTTP 调用会失败并降级。
+11. **Kill Switch 端点未实测**：`/api/oms/kill-switch` 已在 API 层实现并有 RBAC 校验，但真实撤单与 Live 锁定行为尚未在目标电脑验证；端点不可达时 `stop.bat` 会降级为仅停止本地进程。
 12. **止损成交价**：不保证实际成交价格，极端行情可能超过预设亏损；系统不承诺盈利。
 
 ---
