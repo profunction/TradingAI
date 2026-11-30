@@ -66,5 +66,8 @@ def test_api_status_reports_phase1_and_safe_defaults(client: TestClient) -> None
     assert body["stage"] == "skeleton"
     assert body["configuration"]["live_trading_enabled"] is False
     assert body["configuration"]["exchange_api_can_withdraw"] is False
-    assert "real-time market data" in body["not_yet_implemented"]
+    # REST 轮询行情已由 /api/market/* 实现，仍未实现的是推送式实时流，
+    # 两者不能混为一谈，因此这里断言的是更精确的 websocket 措辞。
+    assert "websocket streaming market data" in body["not_yet_implemented"]
+    assert body["configuration"]["live_trading_enabled"] is False
     assert "api_key" not in response.text.lower()

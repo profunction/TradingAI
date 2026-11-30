@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.api.free_research import router as free_research_router
+from backend.app.api.market import router as market_router
 from backend.app.api.routes import router as api_router
 from backend.app.config import Settings, get_settings
 
@@ -25,6 +26,7 @@ app = FastAPI(
 
 app.include_router(api_router)
 app.include_router(free_research_router)
+app.include_router(market_router)
 
 # 允许前端开发服务器跨域访问；允许来源来自 .env，不使用通配符。
 app.add_middleware(
@@ -135,9 +137,15 @@ def api_status(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
             "/api/research/free/agents",
             "/api/research/free/run",
             "/api/research/free/status/{session_id}",
+            "/api/research/free/sessions",
+            "/api/market/sources",
+            "/api/market/tickers",
+            "/api/market/candles",
         ],
         "not_yet_implemented": [
-            "real-time market data",
+            # REST 轮询行情已实现（/api/market/*，走 CCXT 公开端点）；
+            # 推送式实时流尚未实现，两者不能混为一谈。
+            "websocket streaming market data",
             "hybrid paid-AI research mode",
             "strategy engine",
             "decision and risk engine",

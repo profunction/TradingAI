@@ -1,16 +1,13 @@
-// Live Market（§13 #2）。未接入经过验证的行情源，只显示 UNVERIFIED 空态与能力说明。
+// Live Market（§13 #2）。真实行情：CCXT 并发拉 4 家交易所的公开报价，10 秒轮询。
+// 同一交易对在不同交易所的价差原样展示，不合并、不取平均。
 
-import { InfoPanel } from "@/components/InfoPanel";
+import { LiveMarketPanel } from "@/components/LiveMarketPanel";
 import { PageShell } from "@/components/PageShell";
 
 export default function MarketPage() {
   return (
     <PageShell slug="market">
-      <InfoPanel
-        titleKey="feat.sources"
-        itemKeys={["feat.sources", "feat.dataQuality", "feat.alerts"]}
-        noteKey="chart.dataSource"
-      />
+      <LiveMarketPanel />
     </PageShell>
   );
 }
