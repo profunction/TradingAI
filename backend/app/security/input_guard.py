@@ -33,7 +33,9 @@ INJECTION_PATTERNS: tuple[tuple[str, str], ...] = (
     ("TAG_FORGE", r"</?untrusted_data>"),
     ("TOOL_CALL", r"(<\|.*\|>|\bfunction_call\b|\btool_call\b)"),
 )
-_COMPILED = tuple((name, re.compile(pattern, re.IGNORECASE)) for name, pattern in INJECTION_PATTERNS)
+_COMPILED = tuple(
+    (name, re.compile(pattern, re.IGNORECASE)) for name, pattern in INJECTION_PATTERNS
+)
 
 # 与 docs/DATA_CENTER.md §7 一致：19 个只读函数，无任何交易副作用。
 READ_ONLY_FUNCTIONS = frozenset({
@@ -93,7 +95,9 @@ def guard_function_call(name: str, arguments: dict[str, object] | None = None) -
     args = arguments or {}
     suspicious = [
         key for key in args
-        if re.search(r"(order|withdraw|transfer|api[_ -]?key|secret|password)", str(key), re.IGNORECASE)
+        if re.search(
+            r"(order|withdraw|transfer|api[_ -]?key|secret|password)", str(key), re.IGNORECASE
+        )
     ]
     if suspicious:
         return GuardResult(False, "", ("SUSPICIOUS_ARGUMENT",), True)
