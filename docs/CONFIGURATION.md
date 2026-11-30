@@ -285,6 +285,34 @@ Grafana 映射 `127.0.0.1:3002:3000`；`GF_USERS_ALLOW_SIGN_UP="false"`。
 > 生产装配入口 `build_free_agents()` 据此构造 5 个 `OllamaAgent` 并强制 5 个不同模型家族；
 > 装配过程不调用模型、不 import `ollama`、不下载模型。
 
+#### 5.1.1 硬件档位与标签建议（2026-11-30 修复）
+
+`scripts/detect_hardware.py` 按 RAM / VRAM / 磁盘判定 `MINIMAL` / `SMALL_4BIT_SEQUENTIAL` /
+`MEDIUM_4BIT` / `LARGE_GPU`。此前脚本判定 MINIMAL 却仍照抄标准档 7b/9b 标签推荐，
+低内存机器装完跑不动；现已按档位输出：MINIMAL 读取 `.env.example` 中 MINIMAL 注释块的
+3B 级标签，其余档位仍以 `.env.example` 当前生效值为单一来源。**档位只决定建议 pull 什么，
+运行时 5 个模型始终以目标电脑 `.env` 为准。**
+
+| 槽位 | MINIMAL 档标签 | 说明 |
+| --- | --- | --- |
+| `OLLAMA_MODEL_QWEN` | `qwen2.5:3b` | 非 thinking 模型，输出稳定 |
+| `OLLAMA_MODEL_DEEPSEEK_R1` | `deepseek-r1:1.5b` | R1 家族最小 |
+| `OLLAMA_MODEL_LLAMA` | `llama3.2:3b` | — |
+| `OLLAMA_MODEL_MISTRAL` | `mistral:7b` | 该家族最小官方模型，无 3B 版 |
+| `OLLAMA_MODEL_GEMMA` | `gemma2:2b` | — |
+
+5 个标签均经 Ollama 官方 registry manifest 验证返回 200，且仍是 5 个不同家族。
+本机（15.5GB RAM / CPU Only）判定 MINIMAL，`.env` 已切到该档；`qwen3:14b` 单独加载后
+RAM 仅剩 0.4GB，无法与 GUI / 后端共存。目标电脑按自身检测结果换回标准档或 14b 档，
+**换档必须同步 `ollama pull`**。
+
+> **thinking 模型注意**：qwen3 / deepseek-r1 会把推理过程写入 `message.thinking` /
+> `message.reasoning`，`message.content` 可能为空（尤其 `num_predict` 偏小时被截断）。
+> `local_adapter.py::_extract_content()` 已在 content 为空时回退到思考文本，避免该 Agent
+> 六阶段静默拿到空结论；回退内容仍属不可信模型输出，由 `wrap_untrusted` 隔离。
+> 这不保证模型一定输出合规 JSON，投票退化为 `WAIT` 属真实模型行为，须如实呈现，
+> 禁止伪造 `APPROVE`。
+
 ### 5.2 付费模型 ID（5 个，可选，缺失用可覆盖默认值）
 
 `backend/app/llm/cloud_adapter.py` 的 `PAID_MODEL_SLOTS`：`resolve_model_id()`
@@ -480,16 +508,24 @@ python scripts\probe_sources.py > probe_manifest.json
 
 ### 9.3 未验证项（禁止宣称已解决）
 
-- 本机未安装 pydantic-settings，`Settings` 的**实际加载行为未运行验证**；
-  本文的类型与默认值来自源码核对。
-- 未启动 Docker / DB / Redis / Ollama / Langfuse / Grafana，所有服务连通性未验证。
+- ✅ **本机已实跑（2026-11-30）**：Python 3.12 `.venv` 已装核心 + dev + `ollama` SDK；
+  `Settings` 加载与 `.env` 注入链路由 `tests/test_free_mode.py` 回归测试覆盖。
+- ✅ **本机已启动**：FastAPI @`127.0.0.1:8000`、Next.js dev @`127.0.0.1:3000`、
+  Ollama @`11434`、便携 PostgreSQL 17.12 @`127.0.0.1:5433`（5432 为机器原有 PG，未触碰）。
+  `/health`、`/api/status`、`/api/research/free/agents`（后端直连 + 前端 rewrite）均 HTTP 200。
+- ⚠️ **仍未启动**：Docker / Redis / Langfuse / Grafana / Prometheus；`/health` 依赖检查
+  默认关闭，`database` / `redis` 返回 `not_checked`，**不等于已连通**。
 - 未连接任何交易所；Live 成交路径在 OMS 中明确拒绝 / `NotImplementedError`。
-- 未执行 `scripts/detect_hardware.py`，模型档位阈值需在目标电脑实测后调整。
-- GUI 十五页面 / 三语言 / 双主题已由 #14 / #17 完成，但**页面可打开不等于后端端点、
-  数据源探针与 Live 已联通**；真实浏览器联调（含 CORS 携带 `X-Role` 的预检）仍未做。
-- **migrations 全部 9 个 SQL 文件从未在任何 PG16 / TimescaleDB2 实例执行**；
-  `[PG-FALLBACK]` 降级注释内嵌于 `001/002/003/008`（`migrations/README.md` §4 指明位置），
-  亦未实跑。`migrations/fallback/` 独立降级脚本由 #18 补做中，同样未验证。
+- ✅ `scripts/detect_hardware.py` 已实跑，本机判定 `MINIMAL`（15.5GB / CPU Only）；
+  档位阈值仍需在目标电脑复测后调整。
+- GUI 十五页面 / 三语言 / 双主题已完成，但**页面可打开不等于数据源探针与 Live 已联通**；
+  真实浏览器联调（含 CORS 携带 `X-Role` 的预检）仍未做。
+- ✅ **`migrations/fallback/` 降级路径 8 文件已在便携 PostgreSQL 17.12 实跑**，
+  `ON_ERROR_STOP=1` 零错误，建成 54 表 / 138 索引 / 3 RLS 策略 / 19 行源 seed；
+  S02/S03/S05/S07/S09 等数据库级负向验收实测拒绝（详见 `migrations/fallback/README.md`）。
+- ⚠️ **主路径 9 个 TimescaleDB SQL 仍未在任何 TimescaleDB 实例执行**；
+  `[PG-FALLBACK]` 降级注释内嵌于 `001/002/003/008`，主路径与降级路径互斥，
+  需在目标电脑 TimescaleDB 实机验收。
 - TimescaleDB 2.x 具体小版本、`first/last` 聚合、层级连续聚合（`candles_1d` 基于
   `candles_1h`）兼容性需实机确认；**Timescale License 法务结论未出**（须 legal-advisor 复核）。
 - RLS 策略里的角色名（`ADMIN/OPERATOR/TRADER/RESEARCHER`）需与

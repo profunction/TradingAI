@@ -41,6 +41,7 @@ from backend.app.agents.local_adapter import (
     ModelResponse,
     ModelScheduler,
     OllamaAdapter,
+    _extract_content,
     build_free_agents,
     load_free_model_ids,
 )
@@ -419,3 +420,25 @@ def test_build_free_agents_rejects_duplicated_family(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="不同模型家族"):
         build_free_agents()
+
+
+def test_extract_content_prefers_content() -> None:
+    """普通模型：直接取 message.content，不混入思考过程。"""
+    response = {
+        "message": {"content": '{"content":"ok"}', "thinking": "internal reasoning"},
+    }
+    assert _extract_content(response) == '{"content":"ok"}'
+
+
+def test_extract_content_falls_back_for_thinking_models() -> None:
+    """qwen3 / deepseek-r1 等 thinking 模型 content 为空时回退，避免六阶段空结论。"""
+    thinking = {"message": {"content": "", "thinking": "  step-by-step reasoning  "}}
+    reasoning = {"message": {"content": None, "reasoning": "R1 trace"}}
+    assert _extract_content(thinking) == "step-by-step reasoning"
+    assert _extract_content(reasoning) == "R1 trace"
+
+
+def test_extract_content_returns_empty_when_nothing_available() -> None:
+    """没有任何文本时如实返回空字符串，不编造结论。"""
+    assert _extract_content({"message": {"content": ""}}) == ""
+    assert _extract_content({}) == ""

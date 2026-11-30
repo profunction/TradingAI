@@ -255,16 +255,60 @@ def recommended_tags_from_env_example() -> dict[str, str]:
     return tags
 
 
+def minimal_tags_from_env_example() -> dict[str, str]:
+    """从 .env.example 的 MINIMAL 档位注释块读取 3B 级标签。
+
+    注释行形如 "#   OLLAMA_MODEL_QWEN=qwen2.5:3b"，不会成为当前配置，也不被
+    recommended_tags_from_env_example() 读取。与标准档共用同一份模板，避免漂移。
+    """
+    example = Path(__file__).resolve().parents[1] / ".env.example"
+    if not example.is_file():
+        return {}
+    tags: dict[str, str] = {}
+    for line in example.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        body = stripped.lstrip("#").strip()
+        if not body.startswith("OLLAMA_MODEL_"):
+            continue
+        key, _, value = body.partition("=")
+        value = value.split("#", 1)[0].strip()
+        if key.startswith("OLLAMA_MODEL_") and value:
+            tags[key] = value
+    return tags
+
+
+def recommended_tags(profile_name: str | None = None) -> dict[str, str]:
+    """按硬件档位选标签：MINIMAL 给 3B 级，其余用 .env.example 标准档。
+
+    档位只决定「建议 pull 什么」；运行时 5 个模型仍以目标电脑 .env 为准。
+    修复此前 MINIMAL 判定却推荐 7b/9b 标准档、低内存机器装完跑不动的不一致。
+    """
+    standard = recommended_tags_from_env_example()
+    if profile_name == "MINIMAL":
+        minimal = minimal_tags_from_env_example()
+        if minimal:
+            return {key: minimal.get(key, value) for key, value in standard.items()}
+    return standard
+
+
 def main() -> int:
     """输出 JSON 报告；不下载任何模型，需用户确认后才执行 ollama pull。"""
     report = detect()
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    profile_name = str(report.recommended_profile.get("name", ""))
     lines = [
         "\n提示：模型档位是建议，不是已安装状态；请在确认后再手动执行 ollama pull。",
+        f"本机判定档位：{profile_name}（{report.recommended_profile.get('notes', '')}）",
     ]
-    tags = recommended_tags_from_env_example()
+    tags = recommended_tags(profile_name)
     if tags:
-        lines.append("推荐 tag 来自 .env.example（Ollama 官方库真实标签，默认 Q4_K_M 量化）：")
+        if profile_name == "MINIMAL":
+            lines.append("按 MINIMAL 档位推荐 3B 级 tag（来源 .env.example 的 MINIMAL 注释块）：")
+            lines.append("注：mistral 家族无 3B 官方模型，该槽位仍用家族最小的 mistral:7b。")
+        else:
+            lines.append("推荐 tag 来自 .env.example（Ollama 官方库真实标签，默认 Q4_K_M 量化）：")
         lines.extend(f"  {key}={value}" for key, value in tags.items())
         lines.append("确认磁盘空间后手动下载，并把 .env 的 5 个变量改成完全一致的 tag：")
         lines.extend(f"  ollama pull {value}" for value in tags.values())

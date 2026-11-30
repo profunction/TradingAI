@@ -78,6 +78,36 @@ class HardwareProfileTests(unittest.TestCase):
             self.assertNotIn("q4_K_M", value)
             self.assertNotIn("instruct-", value)
 
+    def test_minimal_profile_recommends_3b_tags(self) -> None:
+        """档位判定为 MINIMAL 时不能仍推荐标准档 7b/9b 模型。"""
+        standard = self.hw.recommended_tags_from_env_example()
+        minimal = self.hw.recommended_tags("MINIMAL")
+
+        self.assertEqual(len(minimal), 5)
+        self.assertEqual(set(minimal), set(standard))  # 槽位集合不变
+        self.assertEqual(len(set(minimal.values())), 5)  # 仍是 5 个不同家族
+        self.assertNotEqual(minimal, standard)
+        self.assertEqual(minimal["OLLAMA_MODEL_QWEN"], "qwen2.5:3b")
+        self.assertEqual(minimal["OLLAMA_MODEL_DEEPSEEK_R1"], "deepseek-r1:1.5b")
+        self.assertEqual(minimal["OLLAMA_MODEL_LLAMA"], "llama3.2:3b")
+        self.assertEqual(minimal["OLLAMA_MODEL_GEMMA"], "gemma2:2b")
+        for value in minimal.values():
+            self.assertNotIn("q4_K_M", value)
+            self.assertNotIn("instruct-", value)
+
+    def test_non_minimal_profile_keeps_standard_tags(self) -> None:
+        """非 MINIMAL 档位仍以 .env.example 标准档为单一来源。"""
+        standard = self.hw.recommended_tags_from_env_example()
+        self.assertEqual(self.hw.recommended_tags("SMALL_4BIT_SEQUENTIAL"), standard)
+        self.assertEqual(self.hw.recommended_tags("MEDIUM_4BIT"), standard)
+        self.assertEqual(self.hw.recommended_tags(None), standard)
+
+    def test_minimal_tags_are_comments_not_active_config(self) -> None:
+        """MINIMAL 注释块不能被解析成当前生效的 .env.example 配置。"""
+        active = self.hw.recommended_tags_from_env_example()
+        self.assertEqual(len(active), 5)
+        self.assertNotIn("qwen2.5:3b", active.values())
+
 
 class ProbeManifestTests(unittest.TestCase):
     @classmethod

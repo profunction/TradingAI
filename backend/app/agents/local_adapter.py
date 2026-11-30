@@ -78,8 +78,21 @@ def _get(source: Any, key: str) -> Any:
 
 
 def _extract_content(response: Any) -> str:
+    """取模型结论文本。
+
+    qwen3 / deepseek-r1 等 thinking 模型会先写 thinking/reasoning，content 可能为空
+    （num_predict 偏小时尤其容易在思考阶段被截断）。此时回退到思考文本，避免该 Agent
+    六阶段全部拿到空结论而静默退化；回退内容仍属不可信模型输出，由 wrap_untrusted 隔离。
+    """
     message = _get(response, "message")
-    return str(_get(message, "content") or "")
+    content = str(_get(message, "content") or "").strip()
+    if content:
+        return content
+    for key in ("thinking", "reasoning"):
+        fallback = str(_get(message, key) or "").strip()
+        if fallback:
+            return fallback
+    return ""
 
 
 def _extract_usage(response: Any) -> ModelUsage:

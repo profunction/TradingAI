@@ -141,6 +141,8 @@ python scripts\probe_sources.py > probe_manifest.json
 | `RateCardMissing` | `model_rate_cards` 缺对应生效时间费率卡 | 录入费率卡（`effective_from`）；**禁止 fallback 到硬编码价格**。LiteLLM `response_cost` 只是事后核对，不能替代调用前预留 |
 | `ModelNotConfigured`（`cloud_adapter`） | 未安装 `litellm`，或某槽位 API Key 为空 | 目标电脑装 `agents` extra；密钥每次从环境变量读取，留空即能力关闭 |
 | 「未配置本地模型名（不硬编码版本）」 | `OLLAMA_MODEL_*` 5 个变量未生效；`.env.example` 已给官方可拉取 tag，缺失通常因未复制模板、值被清空，或启动进程工作目录不是项目根导致 `load_dotenv` 找不到 `.env`（`CONFIGURATION.md` §5.1） | 按硬件检测档位确认 tag 在官方库真实存在并自行 `ollama pull`；确认从项目根启动（`start.bat` 已 `cd /d %~dp0..`）；**项目不自动下载模型、不硬编码版本**。勿填带 `-instruct-q4_K_M` / `-q4_K_M` 等自定义后缀的不存在标签，否则 `ollama pull` 报 model not found |
+| 六阶段记录 `summary` 为空 / 投票全部 `WAIT` | qwen3 / deepseek-r1 等 thinking 模型把推理写入 `message.thinking`/`message.reasoning`，`message.content` 为空（`num_predict` 偏小时尤其容易被截断） | ✅ **已修复**：`local_adapter.py::_extract_content()` 在 content 为空时回退到思考文本，避免该 Agent 六阶段静默拿到空结论。回退文本仍是推理过程、**不保证是合规 JSON**；投票退化为 `WAIT` 属真实模型行为，须如实呈现，禁止伪造 `APPROVE`。换用非 thinking 模型（如 `qwen2.5:3b`）可显著改善 |
+| `RuntimeError: 缺少可选依赖 ollama` | 本机只装了核心 + dev，`OllamaAdapter._client()` 延迟 import 的 `agents` extra 未安装 | 在目标电脑执行 `pip install -e '.[agents]'`（含 `ollama>=0.2,<1`）；本机 2026-11-30 已补装 `ollama 0.6.3`。**装配 `/agents` 端点不需要该 SDK，只有真正跑 `/run` 才需要** |
 | 使用率 80% 预警 | `BUDGET_ALERT_THRESHOLD=0.80` | 正常预警，不是错误；检查 `api_usage` 成本归属与 `actual_cost / estimated_cost` 口径 |
 | 费用与预期不符 | 动态费率 / `reasoning_tokens` 计费 | `reasoning_tokens` 无单独费率时按 `output_per_1m_sgd` 计费；核对 `model_rate_cards` 生效时间 |
 

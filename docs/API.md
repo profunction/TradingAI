@@ -3,12 +3,15 @@
 > 版本：v1.0（对应仓库当前 `main`） | 日期：2026-11-30 | 作者：data-analyst（范数）
 >
 > **状态声明（务必先读）**：本文是对仓库**现有代码的事实性记录**，来源为
-> `backend/app/main.py`、`backend/app/api/routes.py`、`backend/app/api/__init__.py`、
-> `backend/app/agents/functions.py`、`backend/app/security/rbac.py`、
-> `scripts/probe_sources.py` 的逐行核对。
-> 本机为云端开发环境，**未安装 fastapi / httpx / pydantic，也未执行任何 HTTP 请求**。
-> 因此本文描述的是「代码里定义了什么」，**不是「已实测可用」**；端点实测由
-> `tests/test_api_endpoints.py` 在装有依赖的目标电脑上完成，当前环境该测试以 `skip` 明确标注。
+> `backend/app/main.py`、`backend/app/api/routes.py`、`backend/app/api/free_research.py`、
+> `backend/app/api/__init__.py`、`backend/app/agents/functions.py`、
+> `backend/app/security/rbac.py`、`scripts/probe_sources.py` 的逐行核对。
+> 2026-11-30 已在本机**真实运行的服务**（FastAPI @`127.0.0.1:8000`、Next.js @`3000`）
+> 做过 HTTP 实测：`/health`、`/api/status`、`/api/research/free/agents`（后端直连 +
+> 前端 rewrite 两条路径）均返回 200；本机已安装 Python 依赖，全量 pytest 178 项通过，
+> `tests/test_api_endpoints.py` 在本机实际执行而非 skip。
+> 除明确标注「已实测」的端点外，本文其余描述仍是「代码里定义了什么」，
+> **不等于已在目标电脑 24/7 环境验收**；目标电脑实机验收清单见 §9。
 > 本文中的 JSON 均为**结构示例**（字段形态演示），不含真实行情、真实成交或真实账户资料。
 
 ---
@@ -17,7 +20,7 @@
 
 | 类别 | 数量 | 载体 | 是否已实现 | 本文章节 |
 | --- | --- | --- | --- | --- |
-| HTTP REST 端点（业务/健康） | **5** | FastAPI `app` | 已实现（未 HTTP 实测） | §2 / §4 |
+| HTTP REST 端点（业务/健康） | **8** | FastAPI `app` | 已实现；其中 3 个 Free Mode 端点已本机 HTTP 实测 | §2 / §4 |
 | HTTP 文档端点（框架自动生成） | 3 | FastAPI 内置 | 随框架提供 | §2 |
 | Function Calling 数据查询接口 | **19** | AI 工具调用（非 HTTP） | 注册表已实现，需 pydantic；数据后端未实现 | §6 |
 | 设计/规划中的端点 | 若干 | 尚未落地 | **未实现，禁止宣称可用** | §8 |
@@ -45,8 +48,8 @@
 > 但 `X-Role` **仍只是本地回环的角色来源，不是身份认证**；公网暴露前必须接入正式身份体系，
 > 且该修复尚未做真实浏览器联调验证（见 §9）。
 >
-> **已知限制 2**：`GET /api/status` 的 `available_endpoints` 是 Phase 1 骨架的**静态清单**，
-> 只列 `["/health","/api/status","/docs","/openapi.json"]`，没有包含 Phase 6 新增的
+> **已知限制 2**：`GET /api/status` 的 `available_endpoints` 仍是**静态清单**。
+> 它现已列出 3 个 Free Mode 端点（`§4.6`），但依旧没有包含 Phase 6 新增的
 > `/api/oms/*` 与 `/api/exchange/sources`。**不要把它当作端点权威来源**，请以
 > `/openapi.json` 与本文 §2 为准。
 
@@ -54,7 +57,7 @@
 
 ## 2. HTTP 端点总表
 
-### 2.1 业务 / 健康端点（5 个，已实现）
+### 2.1 业务 / 健康端点（8 个，已实现）
 
 | # | 方法 | 路径 | 定义文件 | 权限要求 | 副作用 |
 | --- | --- | --- | --- | --- | --- |
@@ -63,6 +66,9 @@
 | 3 | `POST` | `/api/oms/kill-switch` | `api/routes.py` | `operator` / `admin` + `KILL_SWITCH` | **有**：撤销未终态订单、锁定 Live |
 | 4 | `GET` | `/api/oms/status` | `api/routes.py` | `VIEW` | 只读 |
 | 5 | `GET` | `/api/exchange/sources` | `api/routes.py` | `VIEW` | 只读 |
+| 6 | `GET` | `/api/research/free/agents` | `api/free_research.py` | `VIEW` | 只读；只装配对象，不调用模型 |
+| 7 | `POST` | `/api/research/free/run` | `api/free_research.py` | `VIEW` | **有**：启动后台研究线程 + 真实本地模型推理（零 API 费用） |
+| 8 | `GET` | `/api/research/free/status/{session_id}` | `api/free_research.py` | `VIEW` | 只读；内存会话快照 |
 
 ### 2.2 框架自动提供的文档端点（3 个）
 
@@ -72,7 +78,7 @@
 | `GET` | `/openapi.json` | OpenAPI Schema（**端点权威来源**） |
 | `GET` | `/redoc` | ReDoc |
 
-**合计：8 个可访问 HTTP 路径**（5 个业务/健康 + 3 个文档）。
+**合计：11 个可访问 HTTP 路径**（8 个业务/健康 + 3 个文档）。
 另有 `GET /api/v1/sources/status`、`/snapshots/current` 等规划端点，**当前均不存在**（§8）。
 
 ---
@@ -189,9 +195,13 @@ curl -sS http://127.0.0.1:8000/health
     "exchange_api_can_withdraw": false,
     "health_check_dependencies": false
   },
-  "available_endpoints": ["/health", "/api/status", "/docs", "/openapi.json"],
+  "available_endpoints": [
+    "/health", "/api/status", "/docs", "/openapi.json",
+    "/api/research/free/agents", "/api/research/free/run",
+    "/api/research/free/status/{session_id}"
+  ],
   "not_yet_implemented": [
-    "real-time market data", "AI research agents", "strategy engine",
+    "real-time market data", "hybrid paid-AI research mode", "strategy engine",
     "decision and risk engine", "demo and live trading", "backtesting"
   ]
 }
@@ -202,8 +212,8 @@ curl -sS http://127.0.0.1:8000/health
 | `phase` / `stage` | `int` / `str` | `PHASE` / `STAGE` | 当前仓库阶段标记 |
 | `version` | `str` | `app.version` | 应用版本，当前 `0.1.0` |
 | `configuration.*` | 混合 | `Settings` | 6 个开关的当前值；**不含任何密钥** |
-| `available_endpoints` | `list[str]` | 静态清单 | Phase 1 遗留，不含 Phase 6 端点（见 §1 已知限制 2） |
-| `not_yet_implemented` | `list[str]` | 静态清单 | 如实声明骨架阶段未具备的能力 |
+| `available_endpoints` | `list[str]` | 静态清单 | 已含 3 个 Free Mode 端点，但仍不含 `/api/oms/*` 与 `/api/exchange/sources`（见 §1 已知限制 2） |
+| `not_yet_implemented` | `list[str]` | 静态清单 | 如实声明未具备的能力；`"AI research agents"` 已改为 `"hybrid paid-AI research mode"`，表示 Free Mode 已接出、Hybrid 仍锁定 |
 
 ```bash
 curl -sS http://127.0.0.1:8000/api/status
@@ -353,12 +363,95 @@ curl -sS http://127.0.0.1:8000/api/exchange/sources -H "X-Role: viewer"
 
 ---
 
+### 4.6 Free Mode 研究运行端点（3 个，Phase 2 的 HTTP 层）
+
+> 定义文件：`backend/app/api/free_research.py`。前端 `frontend/app/research/page.tsx`
+> 经 Next.js rewrite（`/api/:path*` → `127.0.0.1:8000`）访问同一组端点。
+> 2026-11-30 **已实测**：`GET /api/research/free/agents` 在后端直连与前端代理两条路径均返回 200。
+
+**诚实约定（MASTER_PROMPT §19，不可违反）**：
+
+1. 本机数据源全部 `UNVERIFIED`，会话证据包明确标注 `data_mode=TEST_SYNTHETIC`，
+   **不是真实行情**；生产研究必须由 Central Data Engine 生成真实快照并走真实 Data Gate。
+2. 模型推理**真实发生**：5 个 Agent 来自 5 个不同模型家族（本地 Ollama，零 API 费用）；
+   记录中的 `input_tokens` / `output_tokens` 来自 Ollama 真实 `prompt_eval_count` / `eval_count`，
+   不估算、不伪造；`actual_cost_sgd` 恒为 0。
+3. 会话结果**仅用于展示**，`ResearchResult` 不进入 Decision / Risk / OMS，
+   **不构成任何交易授权**。
+4. 同一时刻只允许一个研究会话；Hybrid Mode（5 个付费 AI）不在此模块启用，
+   未配置 5 个 API Key + 费率卡 + 用户授权时保持锁定。
+
+#### 4.6.1 `GET /api/research/free/agents`
+
+只装配 5 个 `OllamaAgent` + `ModelScheduler`，**不调用模型、不下载模型**。
+强制 5 个不同模型家族，避免判断高度相关伪装成 5/5 共识。
+
+| 项 | 值 |
+| --- | --- |
+| 权限 | `require_view(role)`；`role` 查询参数缺省 `viewer` |
+| 200 | `{"mode":"FREE","assembled":[{"agent_id","model_id","role"}×5],"distinct_families":5,"scheduler_models":[...],"sequential_loading":true,"cost":"free (local Ollama)"}` |
+| 403 | 角色不是 `viewer`/`operator`/`admin`/`ai_agent` 中允许 VIEW 的角色 |
+| 503 | `FREE_MODE_NOT_CONFIGURED`：5 个 `OLLAMA_MODEL_*` 缺配置或模型名重复 |
+
+#### 4.6.2 `POST /api/research/free/run`
+
+启动后台线程执行六阶段流程，立即返回 `session_id` 供前端轮询。
+
+| 项 | 值 |
+| --- | --- |
+| 权限 | `require_view(role)` |
+| 查询参数 | `role`（缺省 `viewer`）、`max_rounds`（缺省 1，钳制到 1–3） |
+| 200 | `{"session_id","status":"RUNNING","mode":"FREE","data_mode":"TEST_SYNTHETIC","max_rounds","poll","note"}` |
+| 409 | `RESEARCH_IN_PROGRESS`：已有会话处于 `RUNNING` |
+| 403 | 角色无 VIEW 权限 |
+| 副作用 | **有**：创建内存会话 + 后台线程 + 真实本地 Ollama 推理；不产生任何云端费用 |
+
+后台线程按 `data_gate → independent_analysis → peer_review → cross_verification →
+debate → revision → final_vote → finalize` 逐阶段发布进度；每阶段 5 个 Agent 顺序执行，
+共 30 次真实推理。`ModelScheduler.exclusive()` 保证同一时刻只加载 1 个模型，用完即卸载
+（§15 的 16GB / CPU Only / 严格顺序加载要求）。任一推理失败时会话置为 `FAILED` 并如实
+带上 `类型名: 信息`，**禁止伪造成功**。
+
+#### 4.6.3 `GET /api/research/free/status/{session_id}`
+
+返回内存会话快照；前端 `FreeModePanel` 每 4 秒轮询一次直至终态。
+
+| 字段 | 说明 |
+| --- | --- |
+| `status` | `RUNNING` / `COMPLETED` / `FAILED` / `BLOCKED` / `WAIT` |
+| `current_stage` / `stage_label` / `stages_done` | 当前阶段与已完成阶段 |
+| `rounds` / `max_rounds` | 辩论轮次 |
+| `records[]` | 每条阶段记录：`agent_id`, `model_id`, `stage`, `input_tokens`, `output_tokens`, `api_calls`, `actual_cost_sgd`, `summary`（截断 240 字）, `dissent_count` |
+| `votes[]` | `agent_id`, `decision`, `approval_version`, `proposal_hash`, `rationale`, `dissent` |
+| `result` | `status`, `approval_version`, `proposal_hash`, `rounds`, `reasons`, `dissent_count`；终态前为 `null` |
+| `error` | 失败原因；成功为 `null` |
+| `disclaimer` | 固定免责声明（测试数据 / 非交易授权） |
+
+| 响应 | 条件 |
+| --- | --- |
+| 404 | `SESSION_NOT_FOUND`：未知 `session_id` |
+| 403 | 角色无 VIEW 权限 |
+
+> 会话状态保存在**进程内存**（`_SESSIONS` / `_ACTIVE`）；后端重启后旧 `session_id` 失效，
+> 这是刻意的：研究会话不是持久化审计记录，不进入数据库，也不参与任何交易决策。
+
+```bash
+curl -sS "http://127.0.0.1:8000/api/research/free/agents"
+curl -sS -X POST "http://127.0.0.1:8000/api/research/free/run?max_rounds=1"
+curl -sS "http://127.0.0.1:8000/api/research/free/status/RES-<session_id>"
+```
+
+---
+
 ## 5. 错误码速查
 
 | 来源 | 错误码 | 含义 | HTTP 状态 |
 | --- | --- | --- | --- |
-| `api/routes.py` | `RBAC_DENIED` | 角色无权限 / 角色名未知 | 403 |
+| `api/routes.py` / `api/free_research.py` | `RBAC_DENIED` | 角色无权限 / 角色名未知 | 403 |
 | `api/routes.py` | `KILL_SWITCH_FAILED` | 撤单执行异常（只返回异常类型名） | 500 |
+| `api/free_research.py` | `FREE_MODE_NOT_CONFIGURED` | 5 个 `OLLAMA_MODEL_*` 缺失或家族重复 | 503 |
+| `api/free_research.py` | `RESEARCH_IN_PROGRESS` | 已有会话 RUNNING，同时只允许一个 | 409 |
+| `api/free_research.py` | `SESSION_NOT_FOUND` | 未知 `session_id`（含后端重启后旧 id） | 404 |
 | `main.py` | `degraded` | 依赖检查开启且 DB/Redis 任一不可用 | 503 |
 | FastAPI | `422 Unprocessable Entity` | 请求参数/头类型校验失败 | 422 |
 | Function Calling（`DATA_CENTER.md` §7.4） | `STALE_SNAPSHOT` | 快照过期 / 非 FROZEN | 非 HTTP |
