@@ -26,7 +26,10 @@
 | Wickline | https://github.com/keptaduona/wickline | MIT | 2026-11-28 | 活跃，但仓库 2026-11-13 才创建（282★），属新项目 | GUI 交互范式参考（多周期图、绘图工具、指标面板、回测 UI） | **需 Adapter** | README 确认：Electron 桌面端 + `public/` 纯静态 JS Web 应用 + Node 22 `server.mjs`；**没有 React 组件 / npm SDK / Next.js 插件**。图表底层就是 Lightweight Charts。不能作为本项目主框架；建议自行用 Next.js 复刻其 UI 范式，或 iframe 嵌入独立实例。其数据源（Yahoo 非授权流、Binance/Coinbase/Bybit/OKX、CoinGecko、Deribit）与本项目 Central Data Engine 无关，**禁止把 Wickline 的数据当作已验证数据源**。 |
 | TradingView Lightweight Charts | https://github.com/tradingview/lightweight-charts | Apache-2.0 | 2026-11-27 | 活跃（18.0k★） | 专业 K 线 / 多周期 / 交易标记绘制的核心图表库 | **可直接** | 只是图表渲染库，不含指标计算、回测、订单管理；指标由 TA-Lib / 自研计算后喂给图表。需锁定大版本并固定 API 用法；遵守 TradingView 商标/品牌使用规则（Apache-2.0 不授予商标权）。 |
 | Next.js | https://github.com/vercel/next.js | MIT | 2026-11-29 | 活跃（143.8k★） | Web GUI 前端框架（15 个页面、WebSocket 推送） | **可直接** | 默认分支是 `canary`，必须锁定稳定版；为 Windows 单机自托管使用 `output: 'standalone'`，不依赖 Vercel 专有运行时。 |
-| shadcn/ui | https://github.com/shadcn-ui/ui | MIT | 2026-11-27 | 活跃（129.4k★） | 组件库（表格、表单、对话框、深色模式） | **可直接** | 它不是传统 npm 依赖，而是把组件源码复制进项目；需要制定本地副本的升级/差异合并流程，否则后续版本升级会冲突。 |
+| shadcn/ui | https://github.com/shadcn-ui/ui | MIT | 2026-11-27 | 活跃（129.4k★） | 组件库（表格、表单、对话框、深色模式） | **可直接** | 它不是传统 npm 依赖，而是把组件源码复制进项目；需要制定本地副本的升级/差异合并流程，否则后续版本升级会冲突。**当前实现只沿用了它的 CSS 变量命名约定，`frontend/components/ui/` 仍为空目录，未复制组件源码。** |
+| **KLineChart** | https://github.com/klinecharts/KLineChart | Apache-2.0 | 2026-11-16 | 活跃（4.3k★），TypeScript | **本项目实际采用的 K 线终端核心** | **可直接** | 零第三方依赖、自带 TS 类型。原生提供 16 种绘图工具（`straightLine` / `horizontalStraightLine` / `rayLine` / `segment` / `priceLine` / `priceChannelLine` / `parallelStraightLine` / `fibonacciLine` 等）与 20+ 内置指标（**仅 BBI / BOLL / EMA / MA / SAR / SMA 可叠加主图**，其余走独立副图）。**纯浏览器库**（模块顶层访问 `window`），Next.js 必须动态 `import()` + 只在 `useEffect` 内 `init`，否则 SSR 直接崩。**没有矩形工具**。 |
+| FreqUI | https://github.com/freqtrade/frequi | **GPL-3.0** | 2026-11-29 | 活跃（1.1k★），Vue 3 | 仅作 Freqtrade 配套 UI 的交互参考 | **不推荐** | GPL-3.0 强传染：复制其源码进本项目可能要求整体以 GPL-3.0 开源。技术栈是 Vue 3 + Vuetify，与 Next.js / React 不兼容，无法作为组件嵌入。仅供观察布局思路，**不复制任何代码**。 |
+| Hummingbot Dashboard | https://github.com/hummingbot/dashboard | Apache-2.0 | 2025-10-27 | 活跃但近一年更新稀疏（373★），Python | 仅作 Hummingbot 运维台参考 | **需 Adapter（不嵌入）** | 它是 **Streamlit 应用**，独立进程 + 自带页面，没有可复用的 React 组件，无法嵌入 Next.js；只能 iframe / 反代并列展示，风格与本项目终端不一致，违反「不要简单拼接多个不同风格的 Dashboard」。 |
 
 ## 2. AI 框架
 
@@ -39,6 +42,7 @@
 | Langfuse | https://github.com/langfuse/langfuse | MIT Expat（主目录）；`ee/`、`web/src/ee/`、`worker/src/ee/`、`packages/shared/src/server/ee/` 为单独许可 | 2026-11-30 | 活跃（38.0k★） | AI 调用、辩论消息、token 与费用可观测 | **需 Adapter（延后到 Phase 5 评估）** | 已查 `LICENSE` 原文（© 2023-2026 ClickHouse, Inc.）。自托管完整栈包含 web/worker/PostgreSQL/ClickHouse/Redis 等，对 16GB RAM 目标机负担重，且与本项目自建 Evidence/审计表功能重叠。Phase 2-4 先自研轻量 trace 表 + OpenTelemetry 埋点，Phase 5 再决定是否引入。 |
 | Open Policy Agent | https://github.com/open-policy-agent/opa | Apache-2.0 | 2026-11-28 | 活跃（12.5k★） | 独立 Decision Engine（Rego 策略授权） | **可直接** | Go 二进制 / 嵌入式库，Python 侧经 HTTP/gRPC 调用。Rego 有学习成本但规则可单测、可审计，正合「AI 只有研究权、无授权权」。OPA 只负责策略判定，数值风控（仓位/回撤/滑点）仍在 Risk Engine 计算后作为输入事实传入。 |
 | MLflow | https://github.com/mlflow/mlflow | Apache-2.0 | 2026-11-30 | 活跃（29.0k★） | 策略 / 模型实验与回测结果记录 | **需 Adapter（延后到 Phase 5）** | 与 Langfuse 功能部分重叠；完整部署含 tracking server + artifact store，对低成本单机偏重。Phase 5 回测优化时再引入，避免 Phase 1-4 依赖膨胀。 |
+| NautilusTrader | https://github.com/nautechsystems/nautilus_trader | **LGPL-3.0** | 2026-11-30 | 活跃（31.9k★），Rust-native | 中央执行 / 回测引擎候选（§3.3 要求评估） | **不推荐（本项目已自研）** | LGPL-3.0 属弱传染，独立进程调用风险较低，但 Python binding 直接 import 是否构成衍生作品需 legal-advisor 复核。更关键的是：本项目 `backend/app/execution/oms.py` 与 `backend/app/backtest/engine.py` 已自研并有单测覆盖，引入 NautilusTrader 会造成**两套功能相同的执行引擎并存**，正是规范 §3.3 明令禁止的重复实现。结论：不采用，仅记录核查结果。 |
 
 ## 3. 量化策略
 
@@ -70,7 +74,7 @@
 | # | 项目 | 结论 | 必须采取的替代/缓解措施 | 决策阶段 |
 | --- | --- | --- | --- | --- |
 | 1 | **Redis 8+** | **不可直接采用**（RSALv2 / SSPLv1 / AGPLv3，非 BSD） | **当前 compose 已用 `redis:7.2-alpine`（BSD-3），合规，短期保留；禁止升级 8.x**。长期迁移 Valkey（BSD-3-Clause，https://github.com/valkey-io/valkey）；配置统一用 `REDIS_URL` 兼容变量。已在 `ARCHITECTURE.md` 中落实。 | Phase 1 定案 |
-| 2 | **Wickline** | 不能作为本项目 GUI 框架（Electron + 静态 JS，无组件化嵌入 API；新项目） | 主框架用 **Next.js + shadcn/ui + Lightweight Charts**；Wickline 仅作 UI 范式参考或独立 iframe 页面；其数据源一律不接入。 | Phase 1 定案 |
+| 2 | **Wickline** | 不能作为本项目 GUI 框架（Electron + 静态 JS，无组件化嵌入 API；新项目） | 主框架用 **Next.js + KLineChart（主图表）+ shadcn/ui 设计 token**；Wickline 仅作 UI 范式参考，不嵌入、不接其数据源。**2026-11-30 已落地**：`frontend/components/charts/KLineChartTerminal.tsx` 取代 lightweight-charts 作为主图表。 | Phase 1 定案 / 已实施 |
 | 3 | **TradingAgents（当前形态）** | 不作为核心多 Agent 引擎（TypeScript CLI + Tauric API key 依赖，与 Free Mode 零费用冲突） | 用 **LangGraph** 自建六阶段图；参考其 agent/skill 分类与「每个数字标来源」的证据风格。 | Phase 1 定案 |
 | 4 | **TimescaleDB 的 `tsl/` 部分** | 许可证风险（Timescale License，非 OSI） | 默认用原生 PostgreSQL 分区 + 保留策略；若启用 TimescaleDB，只使用 Apache-2.0 部分，并做许可证复核。 | Phase 1 定案 / 复核在 Phase 6 |
 | 5 | **OctoBot / Freqtrade / FreqAI / NFI（GPL-3.0）** | 不得复制源码进本项目核心代码库 | 仅作独立进程 + 信号桥接（Adapter），或只借鉴概念自研；许可证影响由 legal-advisor 出具结论。 | Phase 4 前复核 |
@@ -78,6 +82,7 @@
 | 7 | **Langfuse / MLflow 全套自托管** | 资源过重、与自建审计重叠 | Phase 2-4 用轻量自建 trace/evidence 表；Phase 5 按实测 RAM 决定是否引入。 | Phase 5 决策点 |
 | 8 | **Grafana** | AGPL + 与自研 System Health 重叠 | Phase 6 前仅在自研 GUI 实现健康页；如需 Grafana，作为可选外部工具，不纳入一键安装包。 | Phase 6 决策点 |
 | 9 | **NostalgiaForInfinity 默认参数** | 与 `单笔 0.5% / 禁止无限补仓 / 固定 timeframe` 风控冲突 | 只作回测对照组；任何参数需经 Risk Engine 校验后才可启用。 | Phase 4-5 |
+| 10 | **FreqUI / Hummingbot Dashboard / NautilusTrader** | 均不引入：FreqUI 为 **GPL-3.0 + Vue 3**；Hummingbot Dashboard 为 **Streamlit 独立应用**（无可复用 React 组件）；NautilusTrader 为 **LGPL-3.0 且与自研 OMS / 回测引擎功能重复** | 见 §1 / §2 逐条结论；不复制其代码，不做 iframe 拼接，避免「多个不同风格 Dashboard 硬拼」。 | Phase 1 定案 |
 
 ---
 

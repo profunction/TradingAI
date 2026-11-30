@@ -101,3 +101,4 @@ desktop.ini
 docker-compose.override.yml
 *.local.yml
 !.env.example
+.next-*/
