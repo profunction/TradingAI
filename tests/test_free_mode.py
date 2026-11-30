@@ -36,10 +36,12 @@ from backend.app.agents.functions import (
     validate_call,
 )
 from backend.app.agents.local_adapter import (
+    FREE_AGENT_ROLES,
     FREE_MODEL_ENV_VARS,
     ModelResponse,
     ModelScheduler,
     OllamaAdapter,
+    build_free_agents,
     load_free_model_ids,
 )
 
@@ -362,3 +364,58 @@ def test_scheduler_releases_after_exclusive_use() -> None:
 
     assert scheduler.current_model_id is None
     assert adapter.unloads == 1
+
+
+def test_dotenv_is_injected_into_environ_for_model_ids(tmp_path, monkeypatch) -> None:
+    """回归：模型 ID 不是 Settings 字段，必须靠 load_dotenv 注入 os.environ。
+
+    仅写 .env 而没有任何加载代码时，load_free_model_ids() 会误报「未配置」。
+    """
+    import os
+
+    from backend.app.config import ensure_dotenv_loaded
+
+    (tmp_path / ".env").write_text(
+        "\n".join(
+            f"{name}=tag-family-{index}"
+            for index, name in enumerate(FREE_MODEL_ENV_VARS.values())
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    for name in FREE_MODEL_ENV_VARS.values():
+        monkeypatch.delenv(name, raising=False)
+    ensure_dotenv_loaded.cache_clear()
+    try:
+        resolved = load_free_model_ids()
+        assert resolved["qwen"] == "tag-family-0"
+        assert len(set(resolved.values())) == 5
+    finally:
+        ensure_dotenv_loaded.cache_clear()
+        for name in FREE_MODEL_ENV_VARS.values():
+            os.environ.pop(name, None)
+
+
+def test_build_free_agents_uses_five_distinct_families(monkeypatch) -> None:
+    """生产装配入口：5 个 Agent 来自 5 个不同模型家族，且只装配、不调用模型。"""
+    for index, name in enumerate(FREE_MODEL_ENV_VARS.values()):
+        monkeypatch.setenv(name, f"family-{index}:latest")
+
+    agents, scheduler = build_free_agents(base_url="http://127.0.0.1:11434")
+
+    assert len(agents) == 5
+    assert len({agent.profile.model_id for agent in agents}) == 5
+    assert {agent.profile.agent_id for agent in agents} == {
+        f"free-{slot}" for slot in FREE_AGENT_ROLES
+    }
+    assert len(scheduler.loaded_model_ids) == 5
+    assert all(agent.scheduler is scheduler for agent in agents)
+
+
+def test_build_free_agents_rejects_duplicated_family(monkeypatch) -> None:
+    """所有槽位指向同一模型时必须拒绝，避免判断相关性伪装成 5/5 共识。"""
+    for name in FREE_MODEL_ENV_VARS.values():
+        monkeypatch.setenv(name, "same-model:latest")
+
+    with pytest.raises(RuntimeError, match="不同模型家族"):
+        build_free_agents()

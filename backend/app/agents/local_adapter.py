@@ -55,7 +55,15 @@ class LocalModelAdapter(Protocol):
 
 
 def load_free_model_ids(environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """从配置读取五个模型名；缺失即报错，避免悄悄使用硬编码版本。"""
+    """从配置读取五个模型名；缺失即报错，避免悄悄使用硬编码版本。
+
+    environ=None 时先确保 .env 已注入 os.environ；显式传入 environ 时原样使用
+    （供单测隔离，不受本机 .env 影响）。
+    """
+    if environ is None:
+        from backend.app.config import ensure_dotenv_loaded
+
+        ensure_dotenv_loaded()
     env = os.environ if environ is None else environ
     missing = [name for name in FREE_MODEL_ENV_VARS.values() if not env.get(name)]
     if missing:
@@ -336,3 +344,44 @@ class OllamaAgent(BaseAgent):
             dissent=str(payload.get("dissent", "")),
             usage=response.usage,
         )
+
+
+# 5 个免费 Agent 的研究角色（MASTER_PROMPT §4 的 10 个研究阶段按能力分组）。
+# 角色不同但彼此可互相审核；模型家族由 .env 决定，此处不硬编码任何版本。
+FREE_AGENT_ROLES: dict[str, str] = {
+    "qwen": "data_integrity_and_source_verification",
+    "deepseek_r1": "technical_indicators_and_recalculation",
+    "llama": "fundamental_news_and_macro",
+    "mistral": "strategy_selection_and_entry_exit",
+    "gemma": "risk_management_and_position_sizing",
+}
+
+
+def build_free_agents(
+    *,
+    base_url: str | None = None,
+    scheduler: ModelScheduler | None = None,
+) -> tuple[tuple[OllamaAgent, ...], ModelScheduler]:
+    """按 .env 的 5 个模型家族装配 5 个免费 Agent（生产装配入口）。
+
+    只构造对象并注册调度器，不发起任何模型调用、不 import ollama、不下载模型。
+    强制 5 个不同模型家族，避免 5 个 Agent 共用同一模型造成判断高度相关。
+    """
+    model_ids = load_free_model_ids()
+    sched = scheduler if scheduler is not None else ModelScheduler()
+    url = base_url or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+    agents: list[OllamaAgent] = []
+    for slot, model_id in model_ids.items():
+        adapter = OllamaAdapter(model_id, base_url=url)
+        sched.register(adapter)
+        profile = AgentProfile(
+            agent_id=f"free-{slot}",
+            model_id=model_id,
+            role=FREE_AGENT_ROLES[slot],
+        )
+        agents.append(OllamaAgent(profile, adapter, sched))
+    if len({agent.profile.model_id for agent in agents}) != 5:
+        raise RuntimeError(
+            "5 个免费 Agent 必须来自 5 个不同模型家族；请检查 .env 的 OLLAMA_MODEL_*"
+        )
+    return tuple(agents), sched

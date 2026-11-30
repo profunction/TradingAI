@@ -140,7 +140,7 @@ python scripts\probe_sources.py > probe_manifest.json
 | 预算耗尽后系统「没自动切回 Free」 | **禁止自动从 Hybrid Live 降级 Free Live** | 设计行为，`auto_downgrade_allowed` 恒 `False`；只有用户明确授权才可切换 |
 | `RateCardMissing` | `model_rate_cards` 缺对应生效时间费率卡 | 录入费率卡（`effective_from`）；**禁止 fallback 到硬编码价格**。LiteLLM `response_cost` 只是事后核对，不能替代调用前预留 |
 | `ModelNotConfigured`（`cloud_adapter`） | 未安装 `litellm`，或某槽位 API Key 为空 | 目标电脑装 `agents` extra；密钥每次从环境变量读取，留空即能力关闭 |
-| 「未配置本地模型名（不硬编码版本）」 | `OLLAMA_MODEL_*` 5 个变量未生效；`.env.example` 已给占位值，缺失通常因未复制模板或值被清空（`CONFIGURATION.md` §5.1） | 按硬件检测档位由用户填写真实模型 tag 并自行 `ollama pull`；**项目不自动下载模型、不硬编码版本** |
+| 「未配置本地模型名（不硬编码版本）」 | `OLLAMA_MODEL_*` 5 个变量未生效；`.env.example` 已给官方可拉取 tag，缺失通常因未复制模板、值被清空，或启动进程工作目录不是项目根导致 `load_dotenv` 找不到 `.env`（`CONFIGURATION.md` §5.1） | 按硬件检测档位确认 tag 在官方库真实存在并自行 `ollama pull`；确认从项目根启动（`start.bat` 已 `cd /d %~dp0..`）；**项目不自动下载模型、不硬编码版本**。勿填带 `-instruct-q4_K_M` / `-q4_K_M` 等自定义后缀的不存在标签，否则 `ollama pull` 报 model not found |
 | 使用率 80% 预警 | `BUDGET_ALERT_THRESHOLD=0.80` | 正常预警，不是错误；检查 `api_usage` 成本归属与 `actual_cost / estimated_cost` 口径 |
 | 费用与预期不符 | 动态费率 / `reasoning_tokens` 计费 | `reasoning_tokens` 无单独费率时按 `output_per_1m_sgd` 计费；核对 `model_rate_cards` 生效时间 |
 

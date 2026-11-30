@@ -9,6 +9,7 @@
 from functools import lru_cache
 from urllib.parse import quote_plus
 
+from dotenv import load_dotenv
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -120,6 +121,19 @@ class Settings(BaseSettings):
 
 
 @lru_cache
+def ensure_dotenv_loaded() -> bool:
+    """把项目根 .env 注入 os.environ，供非 Settings 字段读取。
+
+    10 个模型 ID 变量与 5 个付费槽位不是 Settings 字段（extra="ignore"），
+    由 local_adapter / cloud_adapter 直接读 os.environ。若不显式 load_dotenv，
+    用户填好的 .env 对这些读取方完全不可见，Free Mode 会误报「未配置本地模型名」。
+    override=False：进程已有的真实环境变量优先，绝不被 .env 覆盖。
+    """
+    return load_dotenv(dotenv_path=".env", override=False)
+
+
+@lru_cache
 def get_settings() -> Settings:
-    """返回进程内唯一的配置实例，便于依赖注入与测试覆盖。"""
+    """返回进程内唯一的配置实例；同时确保 .env 已进入 os.environ。"""
+    ensure_dotenv_loaded()
     return Settings()

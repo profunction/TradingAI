@@ -65,7 +65,7 @@ curl http://127.0.0.1:8000/api/status
 2. 所有 `*_API_KEY` / `*_API_SECRET` / `*_PASSPHRASE`：**留空**即完全不接入。
 3. `LIVE_TRADING_ENABLED=false`、`AUTO_TOPUP_ENABLED=false`、
    `EXCHANGE_API_CAN_WITHDRAW=false` 保持默认，**不得修改**。
-4. 若启用 Free Mode，需补齐 §5 的 5 个 `OLLAMA_MODEL_*`（模板当前没有）。
+4. 若启用 Free Mode，确认 §5 的 5 个 `OLLAMA_MODEL_*` 指向已在目标电脑 `ollama pull` 过的官方 tag（模板已给可拉取默认值，但填了变量 ≠ 模型已下载）。
 5. `.env` 已被 `.gitignore` 排除；备份目录同样含敏感信息，不得进 Git。
 
 ---
@@ -255,25 +255,35 @@ Grafana 映射 `127.0.0.1:3002:3000`；`GF_USERS_ALLOW_SIGN_UP="false"`。
 
 以下 10 个变量**已补进 `.env.example`**（§9.2 对齐项 #1 已修复，模板由 50 键增至 60 键），
 但它们不是 `Settings` 字段：`local_adapter.py` / `cloud_adapter.py` 经 `os.environ` 显式读取，
-`Settings(extra="ignore")` 不影响它们。值仍需在目标电脑按硬件档位改成真实 tag，
-**模板里的默认值只是标识占位，不代表已配置 / 已连通 / 已定价**。
+`Settings(extra="ignore")` 不影响它们。免费模型默认值均为 Ollama 官方库真实 tag
+（registry manifest 实测返回 200，官方默认即 Q4_K_M 4-bit 量化），可按硬件档位替换；
+**但填了变量不等于模型已下载：仍必须在目标电脑执行 `ollama pull`，且不代表已连通 / 已定价**。
 
-### 5.1 免费本地模型 ID（5 个，模板已给占位值，**缺失即报错**）
+### 5.1 免费本地模型 ID（5 个，模板已给官方可拉取 tag，**缺失即报错**）
 
 `backend/app/agents/local_adapter.py` 的 `FREE_MODEL_ENV_VARS`：
 
-| 变量名 | 槽位 |
-| --- | --- |
-| `OLLAMA_MODEL_QWEN` | `qwen` |
-| `OLLAMA_MODEL_DEEPSEEK_R1` | `deepseek_r1` |
-| `OLLAMA_MODEL_LLAMA` | `llama` |
-| `OLLAMA_MODEL_MISTRAL` | `mistral` |
-| `OLLAMA_MODEL_GEMMA` | `gemma` |
+| 变量名 | 槽位 | 模板默认 tag |
+| --- | --- | --- |
+| `OLLAMA_MODEL_QWEN` | `qwen` | `qwen2.5:7b` |
+| `OLLAMA_MODEL_DEEPSEEK_R1` | `deepseek_r1` | `deepseek-r1:7b` |
+| `OLLAMA_MODEL_LLAMA` | `llama` | `llama3.1:8b` |
+| `OLLAMA_MODEL_MISTRAL` | `mistral` | `mistral:7b` |
+| `OLLAMA_MODEL_GEMMA` | `gemma` | `gemma2:9b`（官方无 `gemma2:7b`） |
 
 `load_free_model_ids()` 在任一缺失时抛
 `RuntimeError("未配置本地模型名（不硬编码版本）：...")`。
-值由用户在目标电脑按 `scripts/detect_hardware.py` 的档位建议自行填写，
-**代码不写死版本，也不自动下载模型**。
+值由用户在目标电脑按 `scripts/detect_hardware.py` 的档位建议自行填写并 `ollama pull`，
+**代码不写死版本，也不自动下载模型**；5 个槽位必须保持不同模型家族，
+禁止全部指向同一模型（会降低独立分析的抗相关性）。
+
+> **加载链路（易踩坑）**：这 10 个模型 ID 不是 `Settings` 字段，由 `os.environ` 直接读取。
+> `config.py::ensure_dotenv_loaded()` 在 `get_settings()` 与 `load_free_model_ids()` 中
+> 调用 `load_dotenv(override=False)`，把项目根 `.env` 注入 `os.environ`；
+> 进程已有的真实环境变量优先，不被 `.env` 覆盖。若启动进程的工作目录不是项目根，
+> `.env` 不会被找到，仍会报「未配置本地模型名」（`start.bat` 已 `cd /d %~dp0..`）。
+> 生产装配入口 `build_free_agents()` 据此构造 5 个 `OllamaAgent` 并强制 5 个不同模型家族；
+> 装配过程不调用模型、不 import `ollama`、不下载模型。
 
 ### 5.2 付费模型 ID（5 个，可选，缺失用可覆盖默认值）
 
