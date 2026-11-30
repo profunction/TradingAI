@@ -1,9 +1,10 @@
 """角色权限控制（Phase 6）。
 
 角色：viewer / operator / admin / ai_agent。
-权限点：查看、切换模式、改预算、授权 Live、改风控参数。
+权限点：查看、切换模式、改预算、授权 Live、改风控参数、Kill Switch。
 硬约束：
 - Live 授权必须 admin + 用户二次确认（明确短语 + 5 分钟内 + explicit=True）。
+- Kill Switch 允许 operator / admin，viewer 与 AI 均无权限。
 - AI 没有任何写权限；即使 AI 自称 admin 也不放行。
 - 所有拒绝都返回明确原因，不静默降级。
 """
@@ -28,16 +29,20 @@ class Permission(str, Enum):
     EDIT_BUDGET = "edit_budget"
     AUTHORIZE_LIVE = "authorize_live"
     EDIT_RISK = "edit_risk"
+    KILL_SWITCH = "kill_switch"
 
 
 WRITE_PERMISSIONS = frozenset(
     {Permission.SWITCH_MODE, Permission.EDIT_BUDGET,
-     Permission.AUTHORIZE_LIVE, Permission.EDIT_RISK}
+     Permission.AUTHORIZE_LIVE, Permission.EDIT_RISK, Permission.KILL_SWITCH}
 )
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.VIEWER: frozenset({Permission.VIEW}),
-    Role.OPERATOR: frozenset({Permission.VIEW, Permission.SWITCH_MODE, Permission.EDIT_BUDGET}),
+    Role.OPERATOR: frozenset({
+        Permission.VIEW, Permission.SWITCH_MODE, Permission.EDIT_BUDGET,
+        Permission.KILL_SWITCH,
+    }),
     Role.ADMIN: frozenset(Permission),
     Role.AI_AGENT: frozenset({Permission.VIEW}),
 }

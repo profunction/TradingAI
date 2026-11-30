@@ -65,6 +65,16 @@ def test_rbac_denies_escalation_and_ai_writes() -> None:
         raise AssertionError("AI 不得拥有写权限")
 
 
+def test_kill_switch_permission() -> None:
+    """Kill Switch：operator/admin 可用，viewer/AI 不可用。"""
+    rbac = RBAC()
+    assert rbac.check(Role.OPERATOR, Permission.KILL_SWITCH)
+    assert rbac.check(Role.ADMIN, Permission.KILL_SWITCH)
+    assert not rbac.check(Role.VIEWER, Permission.KILL_SWITCH)
+    assert not rbac.check(Role.AI_AGENT, Permission.KILL_SWITCH)
+    assert rbac.check("operator", "kill_switch")
+
+
 def test_live_authorization_requires_admin_and_second_confirmation() -> None:
     rbac = RBAC()
     now = datetime.now(timezone.utc)
