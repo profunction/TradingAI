@@ -234,14 +234,43 @@ def detect(path: str = ".") -> HardwareReport:
     )
 
 
+def recommended_tags_from_env_example() -> dict[str, str]:
+    """从 .env.example 读取 5 个免费模型 tag，保证安装建议与模板单一来源。
+
+    不在这里复制模型名，避免模板改了而安装提示仍指向旧 / 不存在的标签。
+    读不到文件时返回空字典，由调用方输出「请按模板自行填写」，绝不编造 tag。
+    """
+    example = Path(__file__).resolve().parents[1] / ".env.example"
+    if not example.is_file():
+        return {}
+    tags: dict[str, str] = {}
+    for line in example.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("OLLAMA_MODEL_"):
+            continue
+        key, _, value = stripped.partition("=")
+        value = value.split("#", 1)[0].strip()
+        if key.startswith("OLLAMA_MODEL_") and value:
+            tags[key] = value
+    return tags
+
+
 def main() -> int:
     """输出 JSON 报告；不下载任何模型，需用户确认后才执行 ollama pull。"""
     report = detect()
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
-    print(
+    lines = [
         "\n提示：模型档位是建议，不是已安装状态；请在确认后再手动执行 ollama pull。",
-        file=sys.stderr,
-    )
+    ]
+    tags = recommended_tags_from_env_example()
+    if tags:
+        lines.append("推荐 tag 来自 .env.example（Ollama 官方库真实标签，默认 Q4_K_M 量化）：")
+        lines.extend(f"  {key}={value}" for key, value in tags.items())
+        lines.append("确认磁盘空间后手动下载，并把 .env 的 5 个变量改成完全一致的 tag：")
+        lines.extend(f"  ollama pull {value}" for value in tags.values())
+    else:
+        lines.append("未找到 .env.example 中的 OLLAMA_MODEL_* 推荐值，请按模板自行填写。")
+    print("\n".join(lines), file=sys.stderr)
     return 0
 
 

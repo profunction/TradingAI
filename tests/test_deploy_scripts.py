@@ -68,6 +68,16 @@ class HardwareProfileTests(unittest.TestCase):
         # 模块只定义函数/常量；未在 import 时产生 HardwareReport。
         self.assertFalse(hasattr(self.hw, "REPORT"))
 
+    def test_recommended_tags_come_from_env_example(self) -> None:
+        """安装建议以 .env.example 为单一来源，且不含不存在的自定义量化后缀。"""
+        tags = self.hw.recommended_tags_from_env_example()
+        self.assertEqual(len(tags), 5)
+        self.assertTrue(all(key.startswith("OLLAMA_MODEL_") for key in tags))
+        self.assertEqual(len(set(tags.values())), 5)
+        for value in tags.values():
+            self.assertNotIn("q4_K_M", value)
+            self.assertNotIn("instruct-", value)
+
 
 class ProbeManifestTests(unittest.TestCase):
     @classmethod
