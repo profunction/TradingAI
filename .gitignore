@@ -102,3 +102,4 @@ docker-compose.override.yml
 *.local.yml
 !.env.example
 .next-*/
+var/sessions/

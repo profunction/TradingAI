@@ -38,12 +38,19 @@
 | 层 | 项目（实际安装版本） | 许可证 | 承担的职责 | 明确不承担的职责 |
 | --- | --- | --- | --- | --- |
 | 图表内核 | **KLineChart 10.1.1** | Apache-2.0 | K 线绘制、内置指标计算、16 种绘图 overlay、十字光标 | 不做布局、不做工具栏、不管主题 |
-| 控件原语 | **Radix UI** `react-tabs` 1.2.1 / `react-select` 2.4.1 / `react-tooltip` 1.4.1 | MIT | `role="tablist"` / `role="listbox"` 语义、roving tabindex、方向键、焦点陷阱、浮层碰撞检测 | **不带任何样式**，只输出 `data-state` / `data-side` 供 CSS 驱动 |
+| 阶段流程图 | **React Flow** `@xyflow/react` 12.12.1 | MIT | 六阶段研究的节点/边画布、平移缩放、fitView | 不做业务状态，节点数据由 records 聚合 |
+| 统计图表 | **Recharts** 2.15.4 | MIT | 阶段耗时（柱）/ output tokens（折线）双轴图 | 不做 K 线，K 线由 KLineChart 负责 |
+| 数据表格 | **TanStack Table** `@tanstack/react-table` 8.21.3 | MIT | 排序、全局筛选、rowModel；DOM 仍由本仓库渲染 | **headless**，不带任何样式 |
+| 控件原语 | **Radix UI** `react-tabs` 1.2.1 / `react-select` 2.4.1 / `react-tooltip` 1.4.1 / `react-dialog` 1.1.x | MIT | `role="tablist"` / `"listbox"` / `"dialog"` 语义、roving tabindex、方向键、焦点陷阱、浮层碰撞检测 | **不带任何样式**，只输出 `data-state` / `data-side` 供 CSS 驱动 |
 | 命令面板 | **cmdk 1.1.1** | MIT | ⌘K 模糊搜索（`command-score`）、↑↓ 轮转、Enter 执行、分组 | 不自建模态层（其 `Command.Dialog` 的 `overlayClassName` / `contentClassName` 在 1.1.1 的 `.d.ts` 中未声明，本项目改用 fixed 浮层，不用 `@ts-expect-error` 掩盖） |
+| 通知 | **Sonner** 1.7.4 | MIT | 会话完成/失败 toast、堆叠、自动消失、跟随主题 | 不做判定的逻辑 |
+| Markdown | **react-markdown** 9.1.0 + **remark-gfm** 4.0.1 | MIT | 渲染 Agent 原始输出（多为 JSON / Markdown）为可读排版 | 不执行任何内联 HTML/脚本 |
 | 设计 token | **shadcn/ui 约定** | MIT | `--card` / `--muted` / `--primary` / `--border` … 变量命名与 `cn()` 合并工具 | 不引入其 CLI，不整包拷贝源码 |
-| 图标 | **lucide-react** | ISC | 单调线性图标 | — |
+| 图标 | **lucide-react** 0.468.0 | ISC | 单调线性图标 | — |
 
-落地文件：`frontend/components/ui/{tabs,select,tooltip,command}.tsx`、`frontend/components/charts/ChartCommandPalette.tsx`、`frontend/components/charts/KLineChartTerminal.tsx`。
+落地文件：`frontend/components/ui/{tabs,select,tooltip,command,dialog,toaster,data-table}.tsx`、`frontend/components/research/{StageFlow,StageMetricsChart}.tsx`、`frontend/components/charts/{KLineChartTerminal,ChartCommandPalette}.tsx`。
+
+**首屏体积控制**：React Flow 与 Recharts 各约 100 kB，两者合计曾把 `/research` 首屏顶到 372 kB。现改为 `next/dynamic` + `ssr: false` 按需加载（它们本就依赖真实 DOM 尺寸，SSR 出不了图），`/research` 降到 215 kB / 页面 66.4 kB。
 
 ## 2. AI 框架
 

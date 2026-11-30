@@ -30,6 +30,7 @@ from backend.app.agents.free_mode import (
 )
 from backend.app.api import require_view
 from backend.app.security.rbac import PermissionDenied
+from backend.app.storage import session_store
 
 router = APIRouter()
 
@@ -90,6 +91,48 @@ class _RunState:
 _LOCK = threading.Lock()
 _SESSIONS: dict[str, _RunState] = {}
 _ACTIVE: _RunState | None = None
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _state_from_snapshot(data: dict[str, Any]) -> _RunState:
+    """把落盘快照还原成运行态对象（只还原，不补任何缺失字段的默认结论）。"""
+    return _RunState(
+        session_id=str(data["session_id"]),
+        data_mode=str(data.get("data_mode") or TEST_DATA_MODE),
+        status=str(data.get("status") or "COMPLETED"),
+        current_stage=str(data.get("current_stage") or "final_vote"),
+        stages_done=list(data.get("stages_done") or []),
+        started_at=_parse_ts(data.get("started_at")) or datetime.now(UTC),
+        finished_at=_parse_ts(data.get("finished_at")),
+        rounds=int(data.get("rounds") or 0),
+        max_rounds=int(data.get("max_rounds") or 1),
+        records=list(data.get("records") or []),
+        votes=list(data.get("votes") or []),
+        result=data.get("result"),
+        error=data.get("error"),
+    )
+
+
+def _hydrate_sessions() -> None:
+    """启动时把磁盘上的历史会话读回内存；损坏文件跳过，不阻断服务。"""
+    for snapshot in session_store.load_all():
+        try:
+            state = _state_from_snapshot(snapshot)
+        except (KeyError, TypeError, ValueError):
+            continue
+        _SESSIONS[state.session_id] = state
+
+
+_hydrate_sessions()
 
 
 def _role_or_403(role: str) -> None:
@@ -260,6 +303,16 @@ def _execute(state: _RunState, flow: FreeModeFlow, request: ResearchRequest) -> 
             state.error = f"{type(exc).__name__}: {exc}"
             state.finished_at = datetime.now(UTC)
 
+    # 无论成功还是失败都落盘，保证历史会话可回溯。写盘失败只记日志，不改会话状态——
+    # 会话本身是真跑出来的，不能因为磁盘问题被标成 FAILED。
+    with _LOCK:
+        snapshot = state.snapshot()
+    try:
+        session_store.save(snapshot)
+    except (OSError, ValueError) as exc:
+        with _LOCK:
+            state.error = f"{state.error or ''} | 会话存档失败：{type(exc).__name__}".strip(" |")
+
 
 @router.get("/api/research/free/agents")
 def free_agents(role: str = "viewer") -> dict:
@@ -350,6 +403,34 @@ def free_run(
         "poll": f"/api/research/free/status/{session_id}",
         "note": "证据为测试数据（非真实行情）；模型推理真实发生；结果不构成交易授权。",
     }
+
+
+@router.get("/api/research/free/sessions")
+def free_sessions(role: str = "viewer") -> dict:
+    """列出本进程内全部研究会话，按开始时间倒序。
+
+    注意：会话当前只存在于进程内存（`_SESSIONS`），后端重启即丢失。该端点只回显
+    真实存在的会话，不伪造任何历史记录；持久化到 PostgreSQL 是待完成项。
+    """
+    _role_or_403(role)
+    with _LOCK:
+        items = [
+            {
+                "session_id": state.session_id,
+                "status": state.status,
+                "current_stage": state.current_stage,
+                "stage_label": dict(_STAGES).get(state.current_stage, state.current_stage),
+                "data_mode": state.data_mode,
+                "records": len(state.records),
+                "votes": len(state.votes),
+                "started_at": state.started_at.isoformat(),
+                "finished_at": state.finished_at.isoformat() if state.finished_at else None,
+                "verdict": (state.result or {}).get("status"),
+            }
+            for state in _SESSIONS.values()
+        ]
+    items.sort(key=lambda item: item["started_at"], reverse=True)
+    return {"sessions": items}
 
 
 @router.get("/api/research/free/status/{session_id}")

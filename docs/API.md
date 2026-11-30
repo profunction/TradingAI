@@ -68,7 +68,8 @@
 | 5 | `GET` | `/api/exchange/sources` | `api/routes.py` | `VIEW` | 只读 |
 | 6 | `GET` | `/api/research/free/agents` | `api/free_research.py` | `VIEW` | 只读；只装配对象，不调用模型 |
 | 7 | `POST` | `/api/research/free/run` | `api/free_research.py` | `VIEW` | **有**：启动后台研究线程 + 真实本地模型推理（零 API 费用） |
-| 8 | `GET` | `/api/research/free/status/{session_id}` | `api/free_research.py` | `VIEW` | 只读；内存会话快照 |
+| 8 | `GET` | `/api/research/free/status/{session_id}` | `api/free_research.py` | `VIEW` | 只读；会话快照（内存 + 磁盘回放） |
+| 9 | `GET` | `/api/research/free/sessions` | `api/free_research.py` | `VIEW` | 只读；列出全部会话摘要 |
 
 ### 2.2 框架自动提供的文档端点（3 个）
 
@@ -198,7 +199,8 @@ curl -sS http://127.0.0.1:8000/health
   "available_endpoints": [
     "/health", "/api/status", "/docs", "/openapi.json",
     "/api/research/free/agents", "/api/research/free/run",
-    "/api/research/free/status/{session_id}"
+    "/api/research/free/status/{session_id}",
+    "/api/research/free/sessions"
   ],
   "not_yet_implemented": [
     "real-time market data", "hybrid paid-AI research mode", "strategy engine",
@@ -363,7 +365,7 @@ curl -sS http://127.0.0.1:8000/api/exchange/sources -H "X-Role: viewer"
 
 ---
 
-### 4.6 Free Mode 研究运行端点（3 个，Phase 2 的 HTTP 层）
+### 4.6 Free Mode 研究运行端点（4 个，Phase 2 的 HTTP 层）
 
 > 定义文件：`backend/app/api/free_research.py`。前端 `frontend/app/research/page.tsx`
 > 经 Next.js rewrite（`/api/:path*` → `127.0.0.1:8000`）访问同一组端点。
@@ -432,13 +434,37 @@ debate → revision → final_vote → finalize` 逐阶段发布进度；每阶�
 | 404 | `SESSION_NOT_FOUND`：未知 `session_id` |
 | 403 | 角色无 VIEW 权限 |
 
-> 会话状态保存在**进程内存**（`_SESSIONS` / `_ACTIVE`）；后端重启后旧 `session_id` 失效，
-> 这是刻意的：研究会话不是持久化审计记录，不进入数据库，也不参与任何交易决策。
+> **会话持久化（2026-11-30 变更）**：此前会话只存在进程内存，后端重启即丢失，历史会话
+> 无法回溯，与「证据可审计」冲突。现在会话结束后会把 `snapshot()` 原子写入
+> `var/sessions/<session_id>.json`，进程启动时由 `session_store.load_all()` 读回，
+> 因此重启后旧 `session_id` **仍然有效**。这是过渡方案：本机 PostgreSQL（5433）当前
+> 未运行，落盘只做原样回放、不做聚合；目标设计是把 records / votes / proposal_hash
+> 落成带索引的关系表。可用 `FREE_SESSION_DIR` 覆盖存档目录。
+
+#### 4.6.4 `GET /api/research/free/sessions`
+
+列出本进程内全部会话（含从磁盘回放的历史会话），按 `started_at` 倒序。
+前端 `/research` 页面挂载时调用它并自动展开最近一条，刷新页面不会丢掉刚跑完的会话。
+
+| 字段 | 说明 |
+| --- | --- |
+| `session_id` | 会话 ID |
+| `status` | `RUNNING` / `COMPLETED` / `FAILED` / `BLOCKED` / `WAIT` |
+| `current_stage` / `stage_label` | 当前阶段键与中文标签 |
+| `data_mode` | `TEST_SYNTHETIC` |
+| `records` / `votes` | 条数（不返回正文，正文走 `/status/{id}`） |
+| `started_at` / `finished_at` | ISO 8601；未结束为 `null` |
+| `verdict` | 终态结论（`NO_TRADE` 等）；终态前为 `null` |
+
+| 响应 | 条件 |
+| --- | --- |
+| 403 | 角色无 VIEW 权限 |
 
 ```bash
 curl -sS "http://127.0.0.1:8000/api/research/free/agents"
 curl -sS -X POST "http://127.0.0.1:8000/api/research/free/run?max_rounds=1"
 curl -sS "http://127.0.0.1:8000/api/research/free/status/RES-<session_id>"
+curl -sS "http://127.0.0.1:8000/api/research/free/sessions"
 ```
 
 ---
