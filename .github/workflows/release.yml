@@ -1,0 +1,153 @@
+# Nightbrew AI Trading Terminal — Tag 触发的 Windows 安装包发布流程
+# 安全红线：安装包不得内嵌 API Key、真实账户资料或大型 AI 模型文件。
+# 模型由目标电脑的 install.bat 在用户确认后自行下载；密钥由用户在本地 .env 填写。
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller
+          python -m pip install -e .
+
+      - name: Write PyInstaller spec
+        shell: pwsh
+        run: |
+          @'
+          # -*- mode: python ; coding: utf-8 -*-
+          from PyInstaller.utils.hooks import collect_submodules
+
+          hidden = collect_submodules("backend.app")
+          a = Analysis(
+              ["backend/app/main.py"],
+              pathex=["."],
+              binaries=[],
+              datas=[("backend/app/decision/policy.rego", "backend/app/decision")],
+              hiddenimports=hidden,
+              hookspath=[],
+              hooksconfig={},
+              runtime_hooks=[],
+              excludes=["pytest", "ruff"],
+              noarchive=False,
+          )
+          pyz = PYZ(a.pure)
+          exe = EXE(
+              pyz,
+              a.scripts,
+              a.binaries,
+              a.datas,
+              [],
+              name="nightbrew-terminal",
+              debug=False,
+              bootloader_ignore_signals=False,
+              strip=False,
+              upx=False,
+              console=True,
+          )
+          coll = COLLECT(exe, a.binaries, a.datas, name="nightbrew-terminal")
+          '@ | Set-Content -Path nightbrew.spec -Encoding utf8
+
+      - name: Build backend executable
+        run: pyinstaller --noconfirm --clean nightbrew.spec
+
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Write Inno Setup script
+        shell: pwsh
+        run: |
+          @'
+          [Setup]
+          AppName=Nightbrew AI Trading Terminal
+          AppVersion={#MyAppVersion}
+          DefaultDirName={pf}\Nightbrew
+          DefaultGroupName=Nightbrew AI Trading Terminal
+          OutputDir=dist\installer
+          OutputBaseFilename=NightbrewSetup
+          Compression=lzma2
+          SolidCompression=yes
+          PrivilegesRequired=admin
+
+          [Languages]
+          Name: "english"; MessagesFile: "compiler:Default.isl"
+
+          [Files]
+          Source: "dist\nightbrew-terminal\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "install.bat"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "start.bat"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "stop.bat"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "update.bat"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "uninstall.bat"; DestDir: "{app}"; Flags: ignoreversion
+          Source: ".env.example"; DestDir: "{app}"; DestName: ".env.example"; Flags: ignoreversion
+          Source: "docs\DEPLOYMENT.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{group}\Start Nightbrew"; Filename: "{app}\start.bat"
+          Name: "{group}\Stop Nightbrew"; Filename: "{app}\stop.bat"
+
+          [Run]
+          Filename: "{app}\install.bat"; Description: "Run first-time install"; Flags: postinstall nowait skipifsilent
+          '@ | Set-Content -Path installer.iss -Encoding utf8
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          iscc installer.iss /DMyAppVersion=$version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Generate SHA256 and changelog
+        shell: pwsh
+        run: |
+          $exe = "dist\installer\NightbrewSetup.exe"
+          if (-not (Test-Path $exe)) { throw "Installer not found: $exe" }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash
+          "SHA256=$hash" | Set-Content -Path dist\installer\NightbrewSetup.sha256 -Encoding utf8
+          $previous = $null
+          try { $previous = git describe --tags --abbrev=0 HEAD^ 2>$null } catch {}
+          $range = if ($previous) { "$previous..HEAD" } else { "HEAD" }
+          "# Release ${{ github.ref_name }}" | Set-Content -Path CHANGELOG.md -Encoding utf8
+          "" | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "## Changes" | Add-Content -Path CHANGELOG.md -Encoding utf8
+          git log --no-merges --pretty=format:"- %h %s" $range | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "" | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "## Verification" | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "- SHA256: $hash" | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "- No API keys, account credentials or model files are embedded." | Add-Content -Path CHANGELOG.md -Encoding utf8
+          "- Models are downloaded by the user on the target Windows computer." | Add-Content -Path CHANGELOG.md -Encoding utf8
+
+      - name: Publish Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/installer/NightbrewSetup.exe
+            dist/installer/NightbrewSetup.sha256
+            CHANGELOG.md
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false
