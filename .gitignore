@@ -1,0 +1,103 @@
+# ==============================================================================
+# Nightbrew AI Trading Terminal — Git 忽略规则
+# 原则：任何密钥、真实账户资料、大型模型、运行时数据都不得进入版本库。
+# ==============================================================================
+
+# ---------- 环境与密钥（最高优先级） ----------
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+secrets/
+secret/
+credentials/
+**/credentials.json
+**/*secret*.json
+!.github/**/*secret*.yml
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.cpython-*.so
+
+# ---------- Node / Next.js ----------
+node_modules/
+.next/
+out/
+.turbo/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+
+# ---------- 数据库 / 运行时数据 ----------
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+# 注意：用 / 锚定到仓库根目录，避免误伤 backend/app/data/ 等源码包。
+/data/
+/datasets/
+/snapshots/
+/backups/
+/mlruns/
+/mlflow/
+
+# ---------- 大型 AI 模型（由目标电脑按硬件下载，禁止入库） ----------
+/models/
+*.gguf
+*.bin
+*.safetensors
+*.onnx
+*.pt
+*.pth
+.ollama/
+
+# ---------- 日志 ----------
+logs/
+*.log
+*.log.*
+audit/
+
+# ---------- 安装包 / 构建产物（Phase 6 由 CI 发布到 Releases，不入库） ----------
+installers/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+*.zip
+*.tar.gz
+*.7z
+
+# ---------- 编辑器 / 系统 ----------
+.idea/
+.vscode/*
+!.vscode/settings.example.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 本地覆盖配置（保留示例） ----------
+docker-compose.override.yml
+*.local.yml
+!.env.example

@@ -1,0 +1,81 @@
+name: CI
+
+# 云端自动检查：Python lint + 单元测试 + 前端 build + 秘密扫描。
+# 不连接交易所、不调用付费 AI、不启动真实交易、不安装大型模型。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend lint + pytest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install core + dev dependencies
+        # 只安装 Phase 1 所需依赖；TA-Lib / ccxt / langgraph / litellm / ollama
+        # 等可选 extra 留到目标电脑按阶段安装（见 pyproject.toml）。
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Pytest
+        run: pytest
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build (含 TypeScript 类型检查)
+        run: npm run build
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan working tree for secrets
+        # 使用官方 gitleaks 镜像直接扫描，不依赖需要 License 的第三方 Action，
+        # 也不把任何秘密发送到外部服务。--redact 避免在日志中显示命中内容。
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo" \
+            -w /repo \
+            zricethezav/gitleaks:v8.18.4 \
+            detect --no-git --source=. --redact --verbose

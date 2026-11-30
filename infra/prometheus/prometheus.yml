@@ -1,0 +1,16 @@
+# Prometheus 最小采集配置（Phase 1）。
+# 不接入任何外部服务；后端 /metrics 尚未实现，nightbrew-backend 目标预期为 DOWN，
+# 不得据此宣称监控已就绪。指标端点将在后续阶段接入。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: nightbrew-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]

@@ -1,0 +1,130 @@
+"""Phase 1 最小 FastAPI 应用。
+
+这里只提供两类「真实」信息：
+1. /health —— 进程是否存活；可选地真实连接 DB / Redis 并如实报告结果。
+2. /api/status —— 当前仓库所处的阶段与配置开关状态。
+
+不包含任何假行情、假 AI 投票、假成交或伪造的依赖就绪状态。
+"""
+
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from backend.app.config import Settings, get_settings
+
+app = FastAPI(
+    title="Nightbrew AI Trading Terminal API",
+    version="0.1.0",
+    description="Phase 1 骨架：仅提供健康检查与阶段状态，业务逻辑在 Phase 2-6 实现。",
+)
+
+# 允许前端开发服务器跨域访问；允许来源来自 .env，不使用通配符。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip() for origin in get_settings().cors_origins.split(",") if origin.strip()
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+def _check_database(settings: Settings) -> str:
+    """真实执行一次 SELECT 1；失败只返回异常类型，不泄露连接串或密码。"""
+    try:
+        from sqlalchemy import create_engine, text
+
+        engine = create_engine(
+            settings.sqlalchemy_url,
+            connect_args={"connect_timeout": settings.dependency_check_timeout_seconds},
+            pool_pre_ping=True,
+        )
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        finally:
+            engine.dispose()
+        return "connected"
+    except Exception as exc:  # noqa: BLE001 - 健康检查必须吞掉所有异常并如实报告
+        return f"unavailable: {type(exc).__name__}"
+
+
+def _check_redis(settings: Settings) -> str:
+    """真实执行 PING；失败只返回异常类型，不泄露密码。"""
+    try:
+        import redis
+
+        client = redis.Redis(
+            host=settings.redis_host,
+            port=settings.redis_port,
+            db=settings.redis_db,
+            password=settings.redis_password or None,
+            socket_timeout=settings.dependency_check_timeout_seconds,
+            socket_connect_timeout=settings.dependency_check_timeout_seconds,
+        )
+        return "connected" if client.ping() else "unavailable"
+    except Exception as exc:  # noqa: BLE001 - 同上
+        return f"unavailable: {type(exc).__name__}"
+
+
+@app.get("/health")
+def health(settings: Annotated[Settings, Depends(get_settings)]) -> JSONResponse:
+    """进程健康检查。
+
+    默认 HEALTH_CHECK_DEPENDENCIES=false：只声明进程存活，不猜测外部服务状态。
+    开启后真实探测 DB/Redis，任一不可用即返回 503（如实反映降级状态）。
+    """
+    checks: dict[str, str] = {
+        "application": "alive",
+        "database": "not_checked",
+        "redis": "not_checked",
+    }
+
+    if settings.health_check_dependencies:
+        checks["database"] = _check_database(settings)
+        checks["redis"] = _check_redis(settings)
+        healthy = all(value == "connected" for value in (checks["database"], checks["redis"]))
+        return JSONResponse(
+            status_code=200 if healthy else 503,
+            content={"status": "ok" if healthy else "degraded", "checks": checks},
+        )
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "status": "ok",
+            "checks": checks,
+            "note": "依赖检查默认关闭；设置 HEALTH_CHECK_DEPENDENCIES=true 后执行真实探测。",
+        },
+    )
+
+
+@app.get("/api/status")
+def api_status(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """返回当前阶段信息。不返回任何密钥，也不宣称未实现的能力已就绪。"""
+    return {
+        "project": "Nightbrew AI Trading Terminal",
+        "phase": settings.phase,
+        "stage": settings.stage,
+        "version": app.version,
+        "configuration": {
+            "ai_mode": settings.ai_mode,
+            "paper_trading_enabled": settings.paper_trading_enabled,
+            "live_trading_enabled": settings.live_trading_enabled,
+            "exchange_api_can_withdraw": settings.exchange_api_can_withdraw,
+            "health_check_dependencies": settings.health_check_dependencies,
+        },
+        "available_endpoints": ["/health", "/api/status", "/docs", "/openapi.json"],
+        "not_yet_implemented": [
+            "real-time market data",
+            "AI research agents",
+            "strategy engine",
+            "decision and risk engine",
+            "demo and live trading",
+            "backtesting",
+        ],
+    }
