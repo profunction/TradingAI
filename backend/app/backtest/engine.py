@@ -45,7 +45,12 @@ class Signal:
 
 @dataclass(frozen=True)
 class Trade:
-    """已平仓交易；net_pnl 已扣手续费与滑点，net_pnl_allin 再扣 AI 成本。"""
+    """已平仓交易。
+
+    entry_price / exit_price 是【未加滑点的原始市场价格】，fee 与 slippage 单独列示；
+    这样 net_pnl = gross_pnl - fee - slippage 与 METRICS.md 公式一致，
+    不会因成交价已含滑点而重复扣减。
+    """
 
     symbol: str
     direction: Literal["LONG", "SHORT"]
@@ -108,7 +113,8 @@ class _Position:
     symbol: str
     direction: Literal["LONG", "SHORT"]
     entry_ts_ms: int
-    entry_price: Decimal
+    entry_price: Decimal  # 含滑点的实际成本价，用于盯市
+    entry_raw: Decimal  # 未加滑点的原始价格，用于 Trade 口径
     qty: Decimal
     fee: Decimal
     slippage: Decimal
@@ -129,16 +135,17 @@ def _open_position(
 ) -> _Position:
     direction: Literal["LONG", "SHORT"] = "LONG" if signal.direction == "LONG" else "SHORT"
     is_buy = direction == "LONG"
-    fill = _fill_price(bar.open, is_buy, config.slippage_bps)
+    raw = bar.open
+    fill = _fill_price(raw, is_buy, config.slippage_bps)
     qty = config.initial_capital * config.position_fraction / fill
     fee = qty * fill * config.fee_bps / Decimal(10000)
-    slip_cost = abs(fill - bar.open) * qty
-    risk = abs(fill - signal.stop_loss) * qty if signal.stop_loss is not None else Decimal("0")
+    slip_cost = abs(fill - raw) * qty
     return _Position(
         symbol=signal.symbol,
         direction=direction,
         entry_ts_ms=bar.ts_ms,
         entry_price=fill,
+        entry_raw=raw,
         qty=qty,
         fee=fee,
         slippage=slip_cost,
@@ -148,24 +155,31 @@ def _open_position(
     )
 
 
-def _close_position(position: _Position, bar: Bar, config: BacktestConfig) -> Trade:
+def _close_position(
+    position: _Position,
+    bar: Bar,
+    config: BacktestConfig,
+    *,
+    exit_price: Decimal | None = None,
+) -> Trade:
+    raw = exit_price if exit_price is not None else bar.open
     is_buy = position.direction == "SHORT"
-    fill = _fill_price(bar.open, is_buy, config.slippage_bps)
+    fill = _fill_price(raw, is_buy, config.slippage_bps)
     exit_fee = position.qty * fill * config.fee_bps / Decimal(10000)
-    exit_slip = abs(fill - bar.open) * position.qty
+    exit_slip = abs(fill - raw) * position.qty
     return Trade(
         symbol=position.symbol,
         direction=position.direction,
         entry_ts_ms=position.entry_ts_ms,
         exit_ts_ms=bar.ts_ms,
-        entry_price=position.entry_price,
-        exit_price=fill,
+        entry_price=position.entry_raw,
+        exit_price=raw,
         qty=position.qty,
         fee=position.fee + exit_fee,
         slippage=position.slippage + exit_slip,
         ai_cost_allocated=position.ai_cost,
         false_signal=position.false_signal,
-        initial_risk=abs(position.entry_price - position.stop_loss) * position.qty
+        initial_risk=abs(position.entry_raw - position.stop_loss) * position.qty
         if position.stop_loss is not None
         else Decimal("0"),
     )
@@ -200,16 +214,12 @@ def run_historical(
         # 1) t-1 的信号只能在 t 的开盘价成交
         if pending is not None:
             if position is not None:
-                trades.append(_close_position(position, bar, config))
-                cash += position.qty * _fill_price(
+                closed = _close_position(position, bar, config)
+                trades.append(closed)
+                exit_fill = _fill_price(
                     bar.open, position.direction == "SHORT", config.slippage_bps
-                ) - (
-                    position.qty * _fill_price(
-                        bar.open, position.direction == "SHORT", config.slippage_bps
-                    )
-                    * config.fee_bps
-                    / Decimal(10000)
                 )
+                cash += position.qty * exit_fill - (closed.fee - position.fee)
                 position = None
             if pending.direction in ("LONG", "SHORT"):
                 position = _open_position(pending, bar, config)
@@ -238,10 +248,12 @@ def run_historical(
     # 收盘后强制平掉最后持仓，成交价用最后一根 close（非未来数据）
     if position is not None:
         final_bar = bars[-1]
-        trade = _close_position(position, final_bar, config)
+        trade = _close_position(position, final_bar, config, exit_price=final_bar.close)
         trades.append(trade)
-        exit_fee = position.qty * trade.exit_price * config.fee_bps / Decimal(10000)
-        cash += position.qty * trade.exit_price - exit_fee
+        exit_fill = _fill_price(
+            final_bar.close, position.direction == "SHORT", config.slippage_bps
+        )
+        cash += position.qty * exit_fill - (trade.fee - position.fee)
         equity_curve[-1] = cash
 
     return BacktestResult(

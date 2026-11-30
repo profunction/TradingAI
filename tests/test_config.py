@@ -1,6 +1,30 @@
-"""配置层单测：验证安全默认值与统一连接变量（不读取本机 .env）。"""
+"""配置层单测：验证安全默认值与统一连接变量（不读取本机 .env 或环境变量）。"""
+
+import pytest
 
 from backend.app.config import Settings
+
+_SETTINGS_ENV_KEYS = (
+    "LIVE_TRADING_ENABLED",
+    "EXCHANGE_API_CAN_WITHDRAW",
+    "AUTO_TOPUP_ENABLED",
+    "AI_MODE",
+    "MODEL_PROVIDER",
+    "BUDGET_MONTHLY_SGD",
+    "BUDGET_DAILY_SGD",
+    "BUDGET_PER_MEETING_SGD",
+    "REDIS_URL",
+    "REDIS_HOST",
+    "REDIS_PORT",
+    "REDIS_DB",
+)
+
+
+@pytest.fixture(autouse=True)
+def clean_settings_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """清除可能污染默认值断言的环境变量；_env_file=None 已排除本机 .env。"""
+    for key in _SETTINGS_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
 
 
 def test_safe_defaults() -> None:

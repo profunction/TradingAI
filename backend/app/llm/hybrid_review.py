@@ -3,10 +3,12 @@
 流程：独立审核 -> 相互审核 -> 交叉验证 -> 辩论（最多 3 轮）-> 最终投票。
 
 硬约束：
-- 5 个付费 AI 必须全部同意【同一 approval_version】才输出 APPROVED，否则 WAIT / NO_TRADE。
+- 5 个付费 AI 必须全部同意【同一 (approval_version, proposal_hash) 双字段】才 APPROVED。
 - 免费层无最终投票权；付费层结论不回传免费层重投（本模块不接受免费层适配器参数）。
 - 真实数据错误或风险违规一律 BLOCK，且优先于投票结果（不调用付费 API，避免浪费预算）。
-- 方案一旦修改，approval_version 变化，旧审批失效。
+- 与 Phase 2 agents/base.py 的 Vote 契约对齐：approval_version 是 int 单调版本号（每次修订 +1），
+  proposal_hash 是 str 内容哈希（"sha256:" + 16 hex）；方案修改时两者都变化，旧审批失效。
+- 不 import agents/（仅类型检查期），避免循环依赖与越权修改。
 - 所有反对意见保留在 dissents 中，禁止只留共识。
 - 不调用真实 API：模型调用经 CloudModelAdapter 协议注入，测试使用 fake。
 
@@ -42,25 +44,36 @@ class VerdictStatus(str, Enum):
     BLOCK = "BLOCK"
 
 
+def compute_proposal_hash(payload: dict[str, Any]) -> str:
+    """与 Phase 2 compute_proposal_hash 同格式：sha256:<16hex>，不截断为 int。"""
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 @dataclass(frozen=True)
 class Proposal:
-    """最终交易方案；approval_version 由内容哈希确定，修改即失效。"""
+    """最终交易方案：int 单调版本号 + str 内容哈希，两者绑定，缺一不可。"""
 
     payload: dict[str, Any]
+    approval_version: int = 1
+
+    def __post_init__(self) -> None:
+        if self.approval_version < 1:
+            raise ValueError("approval_version 必须为正整数单调版本号")
 
     @property
-    def approval_version(self) -> str:
-        text = json.dumps(self.payload, sort_keys=True, separators=(",", ":"), default=str)
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    def proposal_hash(self) -> str:
+        return compute_proposal_hash(self.payload)
 
 
 @dataclass
 class PaidReview:
-    """单个付费 AI 的独立审核结论。"""
+    """单个付费 AI 的独立审核结论（字段与 Phase 2 Vote 一致）。"""
 
     agent_id: str
     decision: str  # AGREE / DISAGREE / WAIT
-    approval_version: str
+    approval_version: int
+    proposal_hash: str
     data_integrity_ok: bool
     risk_ok: bool
     rationale: str
@@ -71,7 +84,8 @@ class PaidReview:
 @dataclass(frozen=True)
 class HybridVerdict:
     status: VerdictStatus
-    approval_version: str | None
+    approval_version: int | None
+    proposal_hash: str | None
     agree_count: int
     total_reviewers: int
     rounds: int
@@ -118,7 +132,8 @@ def _parse_review(text: str, agent_id: str) -> PaidReview:
         return PaidReview(
             agent_id=agent_id,
             decision="DISAGREE",
-            approval_version="",
+            approval_version=0,
+            proposal_hash="",
             data_integrity_ok=False,
             risk_ok=False,
             rationale="模型输出无法解析为结构化审核结论",
@@ -127,10 +142,15 @@ def _parse_review(text: str, agent_id: str) -> PaidReview:
     decision = str(data.get("decision", "DISAGREE")).upper()
     if decision not in {"AGREE", "DISAGREE", "WAIT"}:
         decision = "DISAGREE"
+    try:
+        version = int(data.get("approval_version", 0))
+    except (TypeError, ValueError):
+        version = 0
     return PaidReview(
         agent_id=agent_id,
         decision=decision,
-        approval_version=str(data.get("approval_version", "") or ""),
+        approval_version=version,
+        proposal_hash=str(data.get("proposal_hash", "") or ""),
         data_integrity_ok=bool(data.get("data_integrity_ok", False)),
         risk_ok=bool(data.get("risk_ok", False)),
         rationale=str(data.get("rationale", "") or "")[:800],
@@ -182,9 +202,19 @@ class HybridReviewOrchestrator:
         return None
 
     @staticmethod
-    def _proposal_from_payload(payload: dict[str, Any]) -> Proposal:
+    def _proposal_from_payload(payload: dict[str, Any], approval_version: int) -> Proposal:
         keys = ("symbol", "side", "entry", "stop_loss", "take_profit", "position_size")
-        return Proposal({key: payload.get(key) for key in keys})
+        return Proposal(
+            {key: payload.get(key) for key in keys}, approval_version=approval_version
+        )
+
+    @staticmethod
+    def _same_version(review: PaidReview, proposal: Proposal) -> bool:
+        """5/5 门槛：int 版本号与 str 内容哈希必须同时相等，禁止只比对其中一个。"""
+        return (
+            review.approval_version == proposal.approval_version
+            and review.proposal_hash == proposal.proposal_hash
+        )
 
     def _run_review(
         self,
@@ -212,12 +242,14 @@ class HybridReviewOrchestrator:
             "审核免费层研究结果与其他审核者意见，最后给出结构化结论。\n"
             "免费层研究结论（无投票权）："
             f"{json.dumps(free_layer_result, ensure_ascii=False, sort_keys=True, default=str)}\n"
-            f"待批准方案 approval_version={proposal.approval_version}："
+            f"待批准方案 approval_version={proposal.approval_version} "
+            f"proposal_hash={proposal.proposal_hash}："
             f"{json.dumps(proposal.payload, ensure_ascii=False, sort_keys=True, default=str)}\n"
             f"讨论轮次：{round_no}\n{peer_block}\n{_safe_prompt_block(packed)}\n"
             "只输出 JSON：{\"decision\":\"AGREE|DISAGREE|WAIT\","
-            "\"approval_version\":\"...\",\"data_integrity_ok\":bool,"
-            "\"risk_ok\":bool,\"rationale\":\"...\",\"dissent\":\"...\"}"
+            "\"approval_version\":<int>,\"proposal_hash\":\"sha256:<16hex>\","
+            "\"data_integrity_ok\":bool,\"risk_ok\":bool,"
+            "\"rationale\":\"...\",\"dissent\":\"...\"}"
         )
         for adapter in self.adapters:
             completion = adapter.complete(
@@ -257,6 +289,7 @@ class HybridReviewOrchestrator:
         risk_passed: bool,
         snapshot_valid: bool,
         final_payload: dict[str, Any],
+        approval_version: int = 1,
     ) -> HybridVerdict:
         """执行付费层审核并返回确定性结论。"""
         block_reason = self._hard_gate(
@@ -268,18 +301,18 @@ class HybridReviewOrchestrator:
         if block_reason:
             # 数据错误时不允许投票，也不消耗付费预算。
             return HybridVerdict(
-                VerdictStatus.BLOCK, None, 0, len(self.adapters), 0, (),
+                VerdictStatus.BLOCK, None, None, 0, len(self.adapters), 0, (),
                 (), block_reason, self._token_totals([]),
             )
 
         if len(self.adapters) != EXPECTED_PAID_AGENTS:
             return HybridVerdict(
-                VerdictStatus.WAIT, None, 0, len(self.adapters), 0, (), (),
+                VerdictStatus.WAIT, None, None, 0, len(self.adapters), 0, (), (),
                 f"付费 AI 数量必须恰好为 {EXPECTED_PAID_AGENTS}，当前 {len(self.adapters)}",
                 self._token_totals([]),
             )
 
-        proposal = self._proposal_from_payload(final_payload)
+        proposal = self._proposal_from_payload(final_payload, approval_version)
         reviews, completions = self._run_review(packed, free_layer_result, proposal, [], 1)
         rounds = 1
         token_totals = self._token_totals(completions)
@@ -290,14 +323,14 @@ class HybridReviewOrchestrator:
         ]
         if integrity_failure:
             return HybridVerdict(
-                VerdictStatus.BLOCK, proposal.approval_version, 0, len(reviews), rounds,
+                VerdictStatus.BLOCK, proposal.approval_version, proposal.proposal_hash,
+                0, len(reviews), rounds,
                 tuple(r.dissent or r.rationale for r in reviews if r.dissent),
                 tuple(reviews), "审核发现真实数据错误或风险违规", token_totals,
             )
 
         while rounds < self.max_rounds:
-            agree = [r for r in reviews if r.decision == "AGREE"
-                     and r.approval_version == proposal.approval_version]
+            agree = [r for r in reviews if r.decision == "AGREE" and self._same_version(r, proposal)]
             if len(agree) == EXPECTED_PAID_AGENTS:
                 break
             rounds += 1
@@ -310,15 +343,14 @@ class HybridReviewOrchestrator:
             token_totals = self._token_totals(completions)
 
         final_agree = [
-            r for r in reviews if r.decision == "AGREE"
-            and r.approval_version == proposal.approval_version
+            r for r in reviews if r.decision == "AGREE" and self._same_version(r, proposal)
         ]
         dissents = tuple(
             r.dissent or r.rationale for r in reviews if r.decision != "AGREE" or r.dissent
         )
         if len(final_agree) == EXPECTED_PAID_AGENTS:
             status = VerdictStatus.APPROVED
-            reason = "5/5 付费 AI 同意同一 approval_version"
+            reason = "5/5 付费 AI 同意同一 (approval_version, proposal_hash)"
         else:
             if any(r.decision == "WAIT" for r in reviews):
                 status = VerdictStatus.WAIT
@@ -332,6 +364,9 @@ class HybridReviewOrchestrator:
             status=status,
             approval_version=(
                 proposal.approval_version if status == VerdictStatus.APPROVED else None
+            ),
+            proposal_hash=(
+                proposal.proposal_hash if status == VerdictStatus.APPROVED else None
             ),
             agree_count=len(final_agree),
             total_reviewers=len(reviews),

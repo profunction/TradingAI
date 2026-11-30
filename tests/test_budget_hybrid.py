@@ -102,7 +102,8 @@ class FakeReviewer:
         self,
         model_id: str,
         decision: str = "AGREE",
-        approval_version: str | None = None,
+        approval_version: int | None = None,
+        proposal_hash: str | None = None,
         data_ok: bool = True,
         risk_ok: bool = True,
         dissent: str = "",
@@ -110,6 +111,7 @@ class FakeReviewer:
         self.model_id = model_id
         self.decision = decision
         self.approval_version = approval_version
+        self.proposal_hash = proposal_hash
         self.data_ok = data_ok
         self.risk_ok = risk_ok
         self.dissent = dissent
@@ -134,7 +136,8 @@ class FakeReviewer:
         assert mode == "HYBRID"
         payload = {
             "decision": self.decision,
-            "approval_version": self.approval_version or "",
+            "approval_version": self.approval_version or 0,
+            "proposal_hash": self.proposal_hash or "",
             "data_integrity_ok": self.data_ok,
             "risk_ok": self.risk_ok,
             "rationale": "fake reviewer output",
@@ -216,63 +219,119 @@ def test_budget_limit_rejects_new_call() -> None:
 
 
 def test_hybrid_requires_five_unanimous_same_version() -> None:
-    version = Proposal(FINAL_PAYLOAD).approval_version
+    """5/5 必须同时匹配 int approval_version 与 str proposal_hash。"""
+    proposal = Proposal(FINAL_PAYLOAD, approval_version=1)
     packed = make_packed()
     controller, _ = make_controller()
 
-    unanimous = [FakeReviewer(f"model-{i}", approval_version=version) for i in range(5)]
+    unanimous = [
+        FakeReviewer(f"model-{i}", approval_version=proposal.approval_version,
+                     proposal_hash=proposal.proposal_hash)
+        for i in range(5)
+    ]
     verdict = HybridReviewOrchestrator(unanimous, "s-ok", controller, max_rounds=3).review(
         packed, {"free_layer": "draft"}, data_gate="ALLOW", risk_passed=True,
-        snapshot_valid=True, final_payload=FINAL_PAYLOAD,
+        snapshot_valid=True, final_payload=FINAL_PAYLOAD, approval_version=1,
     )
     assert verdict.status == VerdictStatus.APPROVED
     assert verdict.agree_count == EXPECTED_PAID_AGENTS
-    assert verdict.approval_version == version
+    assert verdict.approval_version == 1
+    assert verdict.proposal_hash == proposal.proposal_hash
+    assert verdict.proposal_hash.startswith("sha256:")
 
-    split = [FakeReviewer(f"model-{i}", approval_version=version) for i in range(4)]
-    split.append(FakeReviewer("model-4", decision="DISAGREE", approval_version=version,
-                              dissent="反对：流深度不足"))
+    split = [
+        FakeReviewer(f"model-{i}", approval_version=proposal.approval_version,
+                     proposal_hash=proposal.proposal_hash)
+        for i in range(4)
+    ]
+    split.append(FakeReviewer(
+        "model-4", decision="DISAGREE", approval_version=proposal.approval_version,
+        proposal_hash=proposal.proposal_hash, dissent="反对：流深度不足",
+    ))
     verdict2 = HybridReviewOrchestrator(split, "s-split", controller, max_rounds=3).review(
         packed, {"free_layer": "draft"}, data_gate="ALLOW", risk_passed=True,
-        snapshot_valid=True, final_payload=FINAL_PAYLOAD,
+        snapshot_valid=True, final_payload=FINAL_PAYLOAD, approval_version=1,
     )
     assert verdict2.status in {VerdictStatus.WAIT, VerdictStatus.NO_TRADE}
     assert verdict2.agree_count == 4
     assert any("流深度不足" in d for d in verdict2.dissents)
 
 
-def test_data_error_or_risk_violation_overrides_votes() -> None:
-    version = Proposal(FINAL_PAYLOAD).approval_version
+def test_hybrid_rejects_matching_hash_but_wrong_version() -> None:
+    """哈希一致但 int 版本号不同也必须拒绝，防止旧版本审批被复用。"""
+    proposal = Proposal(FINAL_PAYLOAD, approval_version=2)
     packed = make_packed()
     controller, _ = make_controller()
-    reviewers = [FakeReviewer(f"model-{i}", approval_version=version) for i in range(5)]
+    reviewers = [
+        FakeReviewer(f"model-{i}", approval_version=1, proposal_hash=proposal.proposal_hash)
+        for i in range(5)
+    ]
+    verdict = HybridReviewOrchestrator(reviewers, "s-old", controller).review(
+        packed, {}, data_gate="ALLOW", risk_passed=True, snapshot_valid=True,
+        final_payload=FINAL_PAYLOAD, approval_version=2,
+    )
+    assert verdict.status != VerdictStatus.APPROVED
+    assert verdict.agree_count == 0
+
+
+def test_hybrid_rejects_matching_version_but_wrong_hash() -> None:
+    """版本号一致但内容哈希不同也必须拒绝，防止同一版本下批准不同方案。"""
+    proposal = Proposal(FINAL_PAYLOAD, approval_version=1)
+    packed = make_packed()
+    controller, _ = make_controller()
+    reviewers = [
+        FakeReviewer(f"model-{i}", approval_version=1, proposal_hash="sha256:0000000000000000")
+        for i in range(5)
+    ]
+    verdict = HybridReviewOrchestrator(reviewers, "s-hash", controller).review(
+        packed, {}, data_gate="ALLOW", risk_passed=True, snapshot_valid=True,
+        final_payload=FINAL_PAYLOAD, approval_version=1,
+    )
+    assert verdict.status != VerdictStatus.APPROVED
+    assert verdict.agree_count == 0
+
+
+def test_data_error_or_risk_violation_overrides_votes() -> None:
+    proposal = Proposal(FINAL_PAYLOAD, approval_version=1)
+    packed = make_packed()
+    controller, _ = make_controller()
+    reviewers = [
+        FakeReviewer(f"model-{i}", approval_version=proposal.approval_version,
+                     proposal_hash=proposal.proposal_hash)
+        for i in range(5)
+    ]
 
     verdict = HybridReviewOrchestrator(reviewers, "s-block", controller).review(
         packed, {"free_layer": "draft"}, data_gate="BLOCK", risk_passed=True,
-        snapshot_valid=True, final_payload=FINAL_PAYLOAD,
+        snapshot_valid=True, final_payload=FINAL_PAYLOAD, approval_version=1,
     )
     assert verdict.status == VerdictStatus.BLOCK
     assert all(reviewer.calls == 0 for reviewer in reviewers), "数据错误时不应消耗付费预算"
 
-    risk_reviewers = [FakeReviewer(f"risk-{i}", approval_version=version) for i in range(5)]
+    risk_reviewers = [
+        FakeReviewer(f"risk-{i}", approval_version=proposal.approval_version,
+                     proposal_hash=proposal.proposal_hash)
+        for i in range(5)
+    ]
     verdict2 = HybridReviewOrchestrator(risk_reviewers, "s-risk", controller).review(
         packed, {"free_layer": "draft"}, data_gate="ALLOW", risk_passed=False,
-        snapshot_valid=True, final_payload=FINAL_PAYLOAD,
+        snapshot_valid=True, final_payload=FINAL_PAYLOAD, approval_version=1,
     )
     assert verdict2.status == VerdictStatus.BLOCK
 
 
 def test_reviewer_data_integrity_failure_blocks_despite_agreement() -> None:
-    version = Proposal(FINAL_PAYLOAD).approval_version
+    proposal = Proposal(FINAL_PAYLOAD, approval_version=1)
     packed = make_packed()
     controller, _ = make_controller()
     reviewers = [
-        FakeReviewer(f"model-{i}", approval_version=version, data_ok=(i != 2))
+        FakeReviewer(f"model-{i}", approval_version=proposal.approval_version,
+                     proposal_hash=proposal.proposal_hash, data_ok=(i != 2))
         for i in range(5)
     ]
     verdict = HybridReviewOrchestrator(reviewers, "s-integrity", controller).review(
         packed, {"free_layer": "draft"}, data_gate="ALLOW", risk_passed=True,
-        snapshot_valid=True, final_payload=FINAL_PAYLOAD,
+        snapshot_valid=True, final_payload=FINAL_PAYLOAD, approval_version=1,
     )
     assert verdict.status == VerdictStatus.BLOCK
 

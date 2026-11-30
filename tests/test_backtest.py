@@ -136,12 +136,17 @@ def test_fees_and_slippage_are_deducted() -> None:
         slippage_bps=Decimal(5),
         position_fraction=Decimal("0.5"),
     )
-    trade = run_historical(bars, _EnterOnce(), config, dataset_id=DATASET, symbol=SYMBOL).trades[0]
+    result = run_historical(bars, _EnterOnce(), config, dataset_id=DATASET, symbol=SYMBOL)
+    trade = result.trades[0]
 
     assert trade.fee > 0
     assert trade.slippage > 0
     assert trade.net_pnl == trade.gross_pnl - trade.fee - trade.slippage
     assert trade.net_pnl_allin == trade.net_pnl - trade.ai_cost_allocated
+    # 现金记账与交易口径必须一致：滑点/手续费不得重复扣减
+    # 按 METRICS.md 的 numeric(20,8) 精度比较，避免 Decimal 运算末位舍入差异
+    delta = (result.equity_curve[-1] - config.initial_capital) - trade.net_pnl_allin
+    assert abs(delta) < Decimal("0.00000001")
 
 
 def _mnf_trades() -> tuple[Trade, ...]:
