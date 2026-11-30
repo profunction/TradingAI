@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.app.api.routes import router as api_router
 from backend.app.config import Settings, get_settings
 
 app = FastAPI(
@@ -20,6 +21,8 @@ app = FastAPI(
     version="0.1.0",
     description="Phase 1 骨架：仅提供健康检查与阶段状态，业务逻辑在 Phase 2-6 实现。",
 )
+
+app.include_router(api_router)
 
 # 允许前端开发服务器跨域访问；允许来源来自 .env，不使用通配符。
 app.add_middleware(
