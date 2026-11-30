@@ -619,6 +619,31 @@ class RealDataEngineIntegrationTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, doc)
 
+    def test_package_level_exports_are_usable(self) -> None:
+        """#15 补齐的包级导出：避免「接口已实现但包未导出」的集成缺口。"""
+        from backend.app.data.engine import CentralDataEngine
+        from backend.app.data.registry import DataSourceRegistry
+
+        self.assertIs(data_package.QueryAPI, CentralDataEngine)
+        self.assertIs(data_package.SourceRegistry, DataSourceRegistry)
+        for name in (
+            "SnapshotManager", "DataGate", "QueryAPI", "SourceRegistry",
+            "QualityStatus", "FUNCTION_CATALOG",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, data_package.__all__)
+                self.assertTrue(hasattr(data_package, name))
+
+    def test_quality_status_has_11_states_with_10_persistable(self) -> None:
+        """11 态质量枚举：10 个可入库 + UNVERIFIED（源级默认态，不入库）。"""
+        from backend.app.data.quality import DB_QUALITY_STATUSES, QualityStatus
+
+        values = {status.value for status in QualityStatus}
+        persistable = {str(item) for item in DB_QUALITY_STATUSES}
+        self.assertEqual(len(values), 11)
+        self.assertEqual(len(persistable), 10)
+        self.assertEqual(values - persistable, {"UNVERIFIED"})
+
     def test_function_catalog_has_19_readonly_functions(self) -> None:
         engine = CentralDataEngine()
         catalog = engine.function_catalog()
