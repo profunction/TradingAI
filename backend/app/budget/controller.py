@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
-from typing import Callable, Protocol, Sequence
+from typing import Protocol
 
 ZERO = Decimal("0")
 EIGHT = Decimal("0.00000001")
@@ -40,7 +41,7 @@ def money(value: object) -> Decimal:
 
 def utcnow() -> datetime:
     """返回带时区的 UTC 时间；所有预算周期以 UTC 计算。"""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class BudgetScope(str, Enum):
@@ -94,7 +95,7 @@ class BudgetLimits:
             raise ValueError("预留过期时间必须为正数")
 
     @classmethod
-    def from_settings(cls, settings: object) -> "BudgetLimits":
+    def from_settings(cls, settings: object) -> BudgetLimits:
         """从 backend.app.config.Settings（或任何同名属性的对象）构造。
 
         这里不 import config，避免本模块在纯标准库环境（如单测/静态检查）中依赖 pydantic。

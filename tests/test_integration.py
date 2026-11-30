@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from backend.app.api import authorize_kill_switch
@@ -41,7 +41,7 @@ from backend.app.decision.engine import (
     Mode,
     Vote,
 )
-from backend.app.execution.oms import MarketQuote, OMS, Order, OrderStatus
+from backend.app.execution.oms import OMS, MarketQuote, Order, OrderStatus
 from backend.app.risk.engine import RiskEngine, RiskInput, RiskReport
 from backend.app.security.audit import AuditEvent, InMemoryAuditStore, verify_chain
 from backend.app.security.rbac import PermissionDenied
@@ -69,7 +69,7 @@ SYMBOL = "BTC/USDT"
 # ---------------------------------------------------------------------------
 def _now() -> datetime:
     """用真实当前时间，避免信号在测试运行期间被判过期。"""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _signal(now: datetime) -> Signal:

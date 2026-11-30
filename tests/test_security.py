@@ -6,17 +6,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from backend.app.security.audit import AuditEvent, InMemoryAuditStore, verify_chain
 from backend.app.security.crypto import CryptoError, CryptoStore, FernetBackend
 from backend.app.security.input_guard import guard_external_text, guard_function_call
 from backend.app.security.rate_limit import InMemoryRateLimiter, RateLimitRule
 from backend.app.security.rbac import (
+    RBAC,
     LiveConfirmation,
     Permission,
     PermissionDenied,
-    RBAC,
     Role,
 )
 
@@ -77,7 +77,7 @@ def test_kill_switch_permission() -> None:
 
 def test_live_authorization_requires_admin_and_second_confirmation() -> None:
     rbac = RBAC()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     confirmation = LiveConfirmation(confirmed_by="user-1", confirmed_at=now)
 
     ok, reason = rbac.authorize_live(Role.ADMIN, confirmation, now)
@@ -101,7 +101,7 @@ def test_live_authorization_requires_admin_and_second_confirmation() -> None:
 def test_audit_is_append_only_and_tamper_detected() -> None:
     store = InMemoryAuditStore()
     first = store.append(AuditEvent("USER", "u1", "SWITCH_MODE", "settings", "mode"))
-    second = store.append(AuditEvent("USER", "u1", "EDIT_BUDGET", "settings", "budget"))
+    store.append(AuditEvent("USER", "u1", "EDIT_BUDGET", "settings", "budget"))
     events = store.replay()
 
     assert len(events) == 2

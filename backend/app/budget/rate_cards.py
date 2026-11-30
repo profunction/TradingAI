@@ -13,10 +13,11 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol, Sequence
+from typing import Protocol
 
 from backend.app.budget.controller import ZERO, money, utcnow
 
@@ -38,7 +39,7 @@ class TokenUsage:
     api_calls: int = 1
     data_query_count: int = 0
 
-    def validated(self) -> "TokenUsage":
+    def validated(self) -> TokenUsage:
         for name in (
             "input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens",
             "api_calls", "data_query_count",

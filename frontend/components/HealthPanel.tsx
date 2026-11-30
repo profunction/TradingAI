@@ -22,7 +22,8 @@ export function HealthPanel() {
   const check = useCallback(async () => {
     setState({ kind: "loading" });
     try {
-      const response = await fetch("/health", { cache: "no-store" });
+      // 用 /api/health 而非 /health：本应用有 /health 页面路由，直接请求会被 Next 页面拦截。
+      const response = await fetch("/api/health", { cache: "no-store" });
       const payload = await response.text();
       if (!response.ok) {
         setState({ kind: "error", message: `HTTP ${response.status}` });

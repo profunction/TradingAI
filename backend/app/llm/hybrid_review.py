@@ -22,17 +22,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Protocol
 
 from backend.app.budget.controller import BudgetController
 from backend.app.llm.cloud_adapter import Completion
 from backend.app.llm.evidence_pack import PackedEvidence
 
 if TYPE_CHECKING:  # pragma: no cover - 仅类型检查期导入
-    from backend.app.agents.base import AgentProfile
-    from backend.app.agents.evidence import EvidencePackage as FreeEvidencePackage
+    pass
 
 EXPECTED_PAID_AGENTS = 5
 
@@ -330,7 +330,10 @@ class HybridReviewOrchestrator:
             )
 
         while rounds < self.max_rounds:
-            agree = [r for r in reviews if r.decision == "AGREE" and self._same_version(r, proposal)]
+            agree = [
+                r for r in reviews
+                if r.decision == "AGREE" and self._same_version(r, proposal)
+            ]
             if len(agree) == EXPECTED_PAID_AGENTS:
                 break
             rounds += 1

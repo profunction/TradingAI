@@ -74,7 +74,10 @@ def _check_redis(settings: Settings) -> str:
         return f"unavailable: {type(exc).__name__}"
 
 
+# /api/health 别名：前端存在 app/health/page.tsx 页面路由，Next 的页面路由优先于 rewrite，
+# 浏览器请求 /health 会拿到页面 HTML 而非本接口；GUI 统一改用 /api/health 经 /api/* 代理到达此处。
 @app.get("/health")
+@app.get("/api/health")
 def health(settings: Annotated[Settings, Depends(get_settings)]) -> JSONResponse:
     """进程健康检查。
 

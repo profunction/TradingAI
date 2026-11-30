@@ -7,7 +7,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
@@ -97,7 +97,7 @@ class StageRecord:
     peer_reviews: list[str] = field(default_factory=list)
     revision_log: list[str] = field(default_factory=list)
     final_conclusion: str = ""
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     input_tokens: int = 0
     output_tokens: int = 0

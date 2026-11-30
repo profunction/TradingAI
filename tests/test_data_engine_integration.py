@@ -578,7 +578,7 @@ except ImportError:  # pragma: no cover - 若 #15 尚未落地则明确跳过，
     DATA_ENGINE_AVAILABLE = False
 
 
-def _gate_input(**overrides: object) -> "GateInput":
+def _gate_input(**overrides: object) -> GateInput:
     """真实 DataGate 的 test-only 输入；只含数值参数，不含任何行情或 AI 建议。"""
     base: dict[str, object] = {
         "snapshot_id": SNAPSHOT_ID,

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any
@@ -115,15 +115,15 @@ class Signal:
         """判断方案是否过期；无过期时间的信号一律视为不可执行。"""
         if self.expires_at.tzinfo is None:
             return True
-        current = now or datetime.now(timezone.utc)
+        current = now or datetime.now(UTC)
         return current >= self.expires_at
 
     @staticmethod
     def hold(
         snapshot_id: str, symbol: str, exchange: str, strategy_id: str, reason: str
-    ) -> "Signal":
+    ) -> Signal:
         """无信号时的空操作结果，不携带任何虚构收益。"""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return Signal(
             snapshot_id=snapshot_id,
             symbol=symbol,

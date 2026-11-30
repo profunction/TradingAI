@@ -57,7 +57,7 @@ def sharpe_ratio(
     if len(equity_curve) < 3:
         return None
     returns: list[Decimal] = []
-    for previous, current in zip(equity_curve, equity_curve[1:]):
+    for previous, current in zip(equity_curve, equity_curve[1:], strict=False):
         if previous == 0:
             return None
         returns.append((current - previous) / previous)

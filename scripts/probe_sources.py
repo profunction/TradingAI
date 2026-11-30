@@ -10,8 +10,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -240,7 +240,7 @@ def build_probe_manifest() -> list[dict[str, Any]]:
 
 def main() -> int:
     output = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "network_access": "NONE（本工具只输出清单，不联网）",
         "rules": list(PROBE_RULES),
         "sources": build_probe_manifest(),

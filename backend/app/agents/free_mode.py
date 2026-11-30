@@ -12,7 +12,7 @@
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TypedDict
 
 from backend.app.agents.base import (
@@ -133,7 +133,7 @@ class FreeModeFlow:
         started_at: datetime | None = None,
     ) -> StageRecord:
         """统一生成 §5.2 强制字段，避免 Agent 漏记或篡改计量。"""
-        finished = datetime.now(timezone.utc)
+        finished = datetime.now(UTC)
         source = output if output is not None else vote
         content = source.content if output is not None else vote.rationale
         usage = source.usage
@@ -181,7 +181,7 @@ class FreeModeFlow:
     def stage_independent(self, session: ResearchSession) -> None:
         """阶段 1：只传证据副本，没有 peer_outputs 参数，无法看到他人输出。"""
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             outcome = agent.independent_analysis(
                 session.request.snapshot_id,
                 session.request.data_version,
@@ -197,7 +197,7 @@ class FreeModeFlow:
 
     def stage_peer_review(self, session: ResearchSession) -> None:
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             outcome = agent.peer_review(session.request.snapshot_id, dict(session.isolated))
             session.peer[agent.profile.agent_id] = outcome.content
             session.dissent.extend(outcome.dissent_evidence)
@@ -214,7 +214,7 @@ class FreeModeFlow:
 
     def stage_cross_verify(self, session: ResearchSession) -> None:
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             outcome = agent.cross_verify(session.request.snapshot_id, dict(session.peer))
             session.cross[agent.profile.agent_id] = outcome.content
             session.dissent.extend(outcome.dissent_evidence)
@@ -228,7 +228,7 @@ class FreeModeFlow:
     def stage_debate(self, session: ResearchSession) -> None:
         proposals = dict(session.revised or session.cross)
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             outcome = agent.debate(session.request.snapshot_id, session.rounds + 1, proposals)
             session.debate[agent.profile.agent_id] = outcome
             session.dissent.extend(outcome.dissent_evidence)
@@ -241,7 +241,7 @@ class FreeModeFlow:
             f"{key}:{value.content}" for key, value in sorted(session.debate.items())
         )
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             outcome = agent.revise(session.request.snapshot_id, critique)
             session.revised[agent.profile.agent_id] = outcome.content
             session.dissent.extend(outcome.dissent_evidence)
@@ -265,7 +265,7 @@ class FreeModeFlow:
     def stage_final_vote(self, session: ResearchSession) -> None:
         proposal = _proposal_text(session.revised or session.cross)
         for agent in self.agents:
-            started = datetime.now(timezone.utc)
+            started = datetime.now(UTC)
             vote = agent.final_vote(
                 session.request.snapshot_id,
                 session.approval_version,

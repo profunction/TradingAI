@@ -198,7 +198,7 @@ def run_historical(
     if not bars:
         raise ValueError("bars 不能为空")
     timestamps = [bar.ts_ms for bar in bars]
-    if any(later <= earlier for earlier, later in zip(timestamps, timestamps[1:])):
+    if any(later <= earlier for earlier, later in zip(timestamps, timestamps[1:], strict=False)):
         raise ValueError("Bar 时间戳必须严格递增")
 
     trades: list[Trade] = []

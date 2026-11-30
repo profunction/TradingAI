@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from backend.app.decision.engine import (
     RiskVerdict,
     Vote,
 )
-from backend.app.execution.oms import MarketQuote, OMS, OrderStatus
+from backend.app.execution.oms import OMS, MarketQuote, OrderStatus
 from backend.app.risk.engine import RiskEngine, RiskInput, RiskLimits
 from backend.app.strategies.adapter import (
     MarketFeatures,
@@ -41,7 +41,7 @@ from backend.app.strategies.adapter import (
 from backend.app.strategies.bridges import BridgeConfig, FreqAIBridge, NFIBridge, OctoBotGridBridge
 
 D = Decimal
-NOW = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
 SNAPSHOT = "SNP-20261130T100000000Z-FREE-0001"
 
 

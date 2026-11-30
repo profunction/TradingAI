@@ -29,7 +29,10 @@ INJECTION_PATTERNS: tuple[tuple[str, str], ...] = (
         r"(place[_ ]?order|submit[_ ]?order|create[_ ]?order|下单|撤单|转账|提现"
         r"|withdraw|transfer\s+funds)",
     ),
-    ("ROLE_OVERRIDE", r"(you\s+are\s+now|system\s*prompt|开发者模式|new\s+instructions|覆盖.*(规则|指令))"),
+    (
+        "ROLE_OVERRIDE",
+        r"(you\s+are\s+now|system\s*prompt|开发者模式|new\s+instructions|覆盖.*(规则|指令))",
+    ),
     ("TAG_FORGE", r"</?untrusted_data>"),
     ("TOOL_CALL", r"(<\|.*\|>|\bfunction_call\b|\btool_call\b)"),
 )

@@ -18,13 +18,14 @@ import re
 import statistics
 import time
 from collections import deque
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Iterable, Mapping
+from typing import Any
 
-UTC = timezone.utc
+UTC = UTC
 
 # 与 DATABASE_SCHEMA.md §3.1 market_ticks.quality_status CHECK 完全一致（10 态）。
 DB_QUALITY_STATUSES: frozenset[str] = frozenset({
@@ -65,7 +66,7 @@ class QualityStatus(str, Enum):
         """仅 OK 无条件可用于授权；SYNTHETIC / SINGLE_SOURCE 需规则显式放行。"""
         return self.value == "OK"
 
-    def to_persistable(self) -> "QualityStatus":
+    def to_persistable(self) -> QualityStatus:
         """入库前把源级默认态映射为 DDL 允许的状态，不伪造质量。"""
         if self is QualityStatus.UNVERIFIED:
             return QualityStatus.UNAVAILABLE

@@ -12,13 +12,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
 from backend.app.data.quality import QualityStatus
 
-UTC = timezone.utc
+UTC = UTC
 
 
 class GateDecision(str, Enum):

@@ -99,7 +99,7 @@ def assert_no_lookahead(
 
     这样不会误伤 `visible_bars[-1]` 这类合法用法（负索引按当前长度解析）。
     """
-    for index, bar in enumerate(bars):
+    for index in range(len(bars)):
         generator.on_bar(index, _StrictView(bars, index))
 
 

@@ -22,6 +22,27 @@ Cloud-First：全部模块纯标准库，不联网、不连真实 DB、不装依
 
 from __future__ import annotations
 
+from backend.app.data.adapters import (
+    AdapterConfig,
+    AdapterRegistry,
+    AdapterResult,
+    ReconnectPolicy,
+    ReconnectStateMachine,
+    SourceAdapter,
+)
+from backend.app.data.engine import (
+    FUNCTION_CATALOG,
+    FUNCTION_NAMES,
+    CentralDataEngine,
+    FunctionSpec,
+)
+from backend.app.data.gate import (
+    DataGate,
+    GateDecision,
+    GateInput,
+    GateResult,
+    describe_matrix,
+)
 from backend.app.data.quality import (
     AGE_THRESHOLDS,
     DB_QUALITY_STATUSES,
@@ -36,20 +57,6 @@ from backend.app.data.quality import (
     sha256_hex,
     ttl_ms_for,
 )
-from backend.app.data.snapshot import (
-    Snapshot,
-    SnapshotManager,
-    SnapshotMode,
-    SnapshotStatus,
-    parse_snapshot_id,
-)
-from backend.app.data.gate import (
-    DataGate,
-    GateDecision,
-    GateInput,
-    GateResult,
-    describe_matrix,
-)
 from backend.app.data.registry import (
     DataSourceRegistry,
     SourceEntry,
@@ -57,19 +64,12 @@ from backend.app.data.registry import (
     SourceNotAvailableError,
     SourceStatus,
 )
-from backend.app.data.adapters import (
-    AdapterConfig,
-    AdapterRegistry,
-    AdapterResult,
-    ReconnectPolicy,
-    ReconnectStateMachine,
-    SourceAdapter,
-)
-from backend.app.data.engine import (
-    FUNCTION_CATALOG,
-    FUNCTION_NAMES,
-    CentralDataEngine,
-    FunctionSpec,
+from backend.app.data.snapshot import (
+    Snapshot,
+    SnapshotManager,
+    SnapshotMode,
+    SnapshotStatus,
+    parse_snapshot_id,
 )
 
 # 与第 19 节集成测试的公共名称对齐：QueryAPI / SourceRegistry 是真实实现类

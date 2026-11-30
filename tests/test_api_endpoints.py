@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -24,12 +24,12 @@ from backend.app.decision.engine import (
     DecisionStatus,
 )
 from backend.app.execution.exchange_bridge import ExchangeBridge, ExchangeConfig, ExchangeStatus
-from backend.app.execution.oms import MarketQuote, OMS, OrderStatus
+from backend.app.execution.oms import OMS, MarketQuote, OrderStatus
 from backend.app.security.rbac import PermissionDenied, Role
 from backend.app.strategies.adapter import Signal, SignalDirection
 
 ROOT = Path(__file__).resolve().parents[1]
-NOW = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
 SNAPSHOT = "SNP-20261130T100000000Z-FREE-0001"
 
 try:  # 依赖缺失时跳过端点测试，不假装已验证

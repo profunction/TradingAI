@@ -15,14 +15,14 @@ from __future__ import annotations
 import os
 import random
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
 from backend.app.data.quality import QualityStatus
 from backend.app.data.registry import ALL_SPECS, DataSourceRegistry
 
-UTC = timezone.utc
+UTC = UTC
 
 
 class AdapterUnavailable(Exception):
@@ -57,7 +57,7 @@ class AdapterResult:
         channel: str,
         error_code: str,
         message: str = "",
-    ) -> "AdapterResult":
+    ) -> AdapterResult:
         """构造失败结果；绝不填充价格 / 成交量等行情字段。"""
         return cls(
             ok=False,

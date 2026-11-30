@@ -419,7 +419,7 @@ def build_envelope(
         ).encode("utf-8")
 
     truncated = omitted > 0
-    seed = f"{function}|{request_id}|{snapshot_id}|{as_of_ts}".encode("utf-8")
+    seed = f"{function}|{request_id}|{snapshot_id}|{as_of_ts}".encode()
     return DataEnvelope(
         query_id=f"QRY-{hashlib.sha256(seed).hexdigest()[:16]}",
         function=function,

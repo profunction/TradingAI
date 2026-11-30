@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -140,7 +140,7 @@ class DecisionEngine:
     # ---------- 主入口 ----------
     def decide(self, ctx: DecisionContext) -> DecisionResult:
         """按策略门槛输出唯一状态；任何不满足条件都返回保守状态。"""
-        now = ctx.now or datetime.now(timezone.utc)
+        now = ctx.now or datetime.now(UTC)
         risk = _normalize_risk(ctx.risk_report)
 
         def result(
@@ -248,7 +248,7 @@ class DecisionEngine:
                 "opa", "eval",
                 "--data", str(self.policy_path),
                 "--input", "-",
-                f"data.nightbrew.decision.v1.result",
+                "data.nightbrew.decision.v1.result",
             ],
             input=json.dumps(payload),
             text=True,

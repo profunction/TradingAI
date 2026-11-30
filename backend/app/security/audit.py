@@ -15,9 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
-from typing import Any, Protocol, Sequence
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ class AuditEvent:
     before: dict[str, Any] = field(default_factory=dict)
     after: dict[str, Any] = field(default_factory=dict)
     ip_address: str | None = None
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     sequence: int = 0
     prev_digest: str = "0" * 64
     digest: str = ""
@@ -96,7 +97,7 @@ class InMemoryAuditStore:
                 event,
                 sequence=len(self._events) + 1,
                 prev_digest=previous,
-                created_at=event.created_at or datetime.now(timezone.utc),
+                created_at=event.created_at or datetime.now(UTC),
             )
             chained = replace(chained, digest=_digest(chained))
             self._events.append(chained)

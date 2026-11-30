@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 
 
@@ -84,8 +84,8 @@ class RBAC:
         """AI 只允许 VIEW；任何写权限请求一律拒绝。"""
         try:
             resolved = Role(role)
-        except ValueError:
-            raise PermissionDenied(f"未知角色 {role}")
+        except ValueError as exc:
+            raise PermissionDenied(f"未知角色 {role}") from exc
         if resolved == Role.AI_AGENT and any(
             self.check(resolved, permission) for permission in WRITE_PERMISSIONS
         ):
@@ -109,7 +109,7 @@ class RBAC:
             return False, "二次确认短语不匹配"
         if not confirmation.confirmed_by.strip():
             return False, "确认人不能为空"
-        current = now or datetime.now(timezone.utc)
+        current = now or datetime.now(UTC)
         confirmed_at = confirmation.confirmed_at
         if confirmed_at.tzinfo is None:
             return False, "确认时间必须带时区"

@@ -17,14 +17,15 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from backend.app.data.quality import sha256_hex, ttl_ms_for
 
-UTC = timezone.utc
+UTC = UTC
 
 SNAPSHOT_ID_PATTERN = r"^SNP-(\d{8}T\d{9}Z)-(FREE|HYBRID|SYSTEM)-(\d{4})$"
 _SNAPSHOT_ID_RE = re.compile(SNAPSHOT_ID_PATTERN)

@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
 from xml.sax.saxutils import escape
 
 from backend.app.data.adapters import AdapterRegistry
@@ -32,7 +33,7 @@ from backend.app.data.quality import (
 from backend.app.data.registry import DataSourceRegistry, SourceNotAvailableError
 from backend.app.data.snapshot import SnapshotManager, SnapshotMode
 
-UTC = timezone.utc
+UTC = UTC
 
 # 公共参数：所有函数都允许携带
 COMMON_PARAMS: frozenset[str] = frozenset({

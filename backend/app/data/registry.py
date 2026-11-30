@@ -15,12 +15,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any, Iterable
+from typing import Any
 
-UTC = timezone.utc
+UTC = UTC
 VERIFICATION_VALID_DAYS = 30
 
 

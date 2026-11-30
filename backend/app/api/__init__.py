@@ -10,9 +10,9 @@
 from __future__ import annotations
 
 from backend.app.security.rbac import (
+    RBAC,
     Permission,
     PermissionDenied,
-    RBAC,
     Role,
 )
 

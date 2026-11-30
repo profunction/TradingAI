@@ -73,7 +73,14 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
-ignore = []
+# UP042（(str, Enum) → StrEnum）刻意不采纳：StrEnum 会改变 str() / format() /
+# JSON 序列化输出（"OrderStatus.FILLED" → "filled"），影响 API 响应与审计日志的可审计格式。
+# 保持现有 (str, Enum) 形式，待单独评估序列化兼容性后再决定是否迁移。
+ignore = ["UP042"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI 的 Depends() / Header() 在参数默认值中调用是框架标准写法，不是 B008 要防的可变默认值。
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]
 
 [tool.ruff.lint.per-file-ignores]
 "backend/app/__init__.py" = ["F401"]

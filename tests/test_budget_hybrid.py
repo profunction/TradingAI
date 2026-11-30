@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from backend.app.budget.controller import (
@@ -31,8 +31,8 @@ from backend.app.llm.cloud_adapter import Completion
 from backend.app.llm.evidence_pack import (
     EvidencePackage,
     EvidencePackBuilder,
-    PackLimits,
     PackedEvidence,
+    PackLimits,
 )
 from backend.app.llm.hybrid_review import (
     EXPECTED_PAID_AGENTS,
@@ -41,7 +41,7 @@ from backend.app.llm.hybrid_review import (
     VerdictStatus,
 )
 
-NOW = datetime(2026, 11, 30, 9, 45, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 30, 9, 45, tzinfo=UTC)
 FINAL_PAYLOAD = {
     "symbol": "BTC/USDT",
     "side": "BUY",
@@ -276,7 +276,6 @@ def test_hybrid_rejects_matching_hash_but_wrong_version() -> None:
 
 def test_hybrid_rejects_matching_version_but_wrong_hash() -> None:
     """版本号一致但内容哈希不同也必须拒绝，防止同一版本下批准不同方案。"""
-    proposal = Proposal(FINAL_PAYLOAD, approval_version=1)
     packed = make_packed()
     controller, _ = make_controller()
     reviewers = [
