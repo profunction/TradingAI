@@ -1,11 +1,13 @@
 """第 19 节交付：Central Data Engine 契约集成测试（unittest，纯标准库）。
 
 状态说明（必须保留，禁止删除）：
-- ``backend/app/data/__init__.py`` 目前仍是 Phase 1 **占位 docstring**（未再导出子模块），
-  但子模块已由 tech-engineer 任务 #15 落地：``engine.py`` / ``gate.py`` /
-  ``snapshot.py`` / ``registry.py`` / ``quality.py`` / ``adapters.py``。
-  本文件**不修改 backend/ 任何文件**，只按子模块路径 import 做真实集成；
-  若实现方后续调整接口，本测试会如实失败并暴露漂移。
+- ``backend/app/data/`` 已由 tech-engineer 任务 #15 **完整落地**：
+  ``quality.py`` / ``snapshot.py`` / ``gate.py`` / ``registry.py`` /
+  ``adapters.py`` / ``engine.py``，且 ``__init__.py`` 已提供包级导出
+  （``SnapshotManager`` / ``DataGate`` / ``QueryAPI=CentralDataEngine`` /
+  ``SourceRegistry=DataSourceRegistry`` 等，不再是占位 docstring）。
+  本文件**不修改 backend/ 任何文件**；集成测试按子模块路径 import，
+  并额外断言包级导出可用；若实现方后续调整接口，本测试会如实失败并暴露漂移。
 - 本文件分四层：
   (A) 对**已实现的真实组件**做集成：``scripts/probe_sources.py``（数据源注册表与
       探针判定）、``backend/app/security/input_guard.py``（19 Function 白名单与
