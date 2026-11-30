@@ -949,6 +949,8 @@ ON CONFLICT (name) DO NOTHING;
 
 ### 5.1 TimescaleDB 压缩与保留
 
+> **降级方案（Timescale License 不可用时）**：改用原生 PostgreSQL 声明式分区（`PARTITION BY RANGE (time)`，按月/日分区）+ `pg_partman` 或自写分区维护 job + `DELETE`/`DROP PARTITION` 保留策略；`candles_1h`/`candles_1d` 改为普通物化表 + 定时 `INSERT ... SELECT` 刷新。业务表 DDL、快照/幂等/资金隔离约束与 `METRICS.md` 口径**完全不变**，仅替换本节与 §5.2 的 TimescaleDB 专用语句。
+
 ```sql
 -- 压缩：高基数 segmentby 提升查询裁剪效率
 ALTER TABLE market_ticks SET (

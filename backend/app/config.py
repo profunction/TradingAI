@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
     redis_password: str = ""
+    # 统一连接变量：优先使用 REDIS_URL；将来切换 Valkey 时沿用同一变量名。
+    # 镜像固定为 redis:7.2-alpine（BSD-3），禁止升级到 8.x（三许可模式）。
+    redis_url: str = ""
 
     # ---------- 健康检查 ----------
     health_check_dependencies: bool = False
@@ -72,6 +75,8 @@ class Settings(BaseSettings):
 
     # ---------- 模式开关 ----------
     ai_mode: str = "free"
+    # 模型提供方开关：ollama（免费）| litellm（付费），由用户配置，不硬编码。
+    model_provider: str = "ollama"
     paper_trading_enabled: bool = True
     live_trading_enabled: bool = Field(
         default=False,
@@ -103,6 +108,15 @@ class Settings(BaseSettings):
             f"postgresql+psycopg2://{self.postgres_user}:{password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
+
+    @property
+    def redis_connection_url(self) -> str:
+        """生成 Redis 连接串；统一走 REDIS_URL，便于日后切 Valkey。"""
+        if self.redis_url:
+            return self.redis_url
+        password = quote_plus(self.redis_password) if self.redis_password else ""
+        credentials = f":{password}@" if password else ""
+        return f"redis://{credentials}{self.redis_host}:{self.redis_port}/{self.redis_db}"
 
 
 @lru_cache

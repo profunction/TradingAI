@@ -58,11 +58,8 @@ def _check_redis(settings: Settings) -> str:
     try:
         import redis
 
-        client = redis.Redis(
-            host=settings.redis_host,
-            port=settings.redis_port,
-            db=settings.redis_db,
-            password=settings.redis_password or None,
+        client = redis.Redis.from_url(
+            settings.redis_connection_url,
             socket_timeout=settings.dependency_check_timeout_seconds,
             socket_connect_timeout=settings.dependency_check_timeout_seconds,
         )
@@ -113,6 +110,7 @@ def api_status(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
         "version": app.version,
         "configuration": {
             "ai_mode": settings.ai_mode,
+            "model_provider": settings.model_provider,
             "paper_trading_enabled": settings.paper_trading_enabled,
             "live_trading_enabled": settings.live_trading_enabled,
             "exchange_api_can_withdraw": settings.exchange_api_can_withdraw,

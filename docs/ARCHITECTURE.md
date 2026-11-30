@@ -14,9 +14,9 @@
 | # | 边界 | 落地机制 |
 | --- | --- | --- |
 | B1 | **AI 只有研究与投票权，没有下单权** | AI 只能调用 `submit_vote()` 与只读 Function；下单接口不在 AI 工具白名单内。最终授权由 OPA Decision Engine 输出。 |
-| B2 | **数据不合法 ⇒ 不允许任何新授权** | Central Data Engine 的 Data Gate 是 Decision Engine 的前置硬门；`STALE/MISSING/DIVERGENT/UNAVAILABLE` 一律 `BLOCK`。 |
+| B2 | **数据不合法 ⇒ 不允许任何新授权** | Central Data Engine 的 Data Gate 是 Decision Engine **之前的独立确定性检查**（非 AI 可覆盖的软检查），输出 `ALLOW/WAIT/BLOCK/CANCEL`；`STALE/MISSING/DIVERGENT/UNAVAILABLE` 一律 `BLOCK/CANCEL`。 |
 | B3 | **Demo 与 Live 完全隔离** | 独立账户 ID、独立 OMS 实例、独立仓位/订单/风控表、独立开关；资金路径无交叉引用。 |
-| B4 | **一致快照，独立验证** | 同一轮研究绑定同一 `snapshot_id`；Agent 可另发 `query_id` 做独立取数，但必须单独记录，不得覆盖共享快照。 |
+| B4 | **一致快照，独立验证** | 同一轮研究绑定同一 `snapshot_id`（格式 `SNP-{yyyyMMddTHHmmssSSSZ}-{FREE\|HYBRID\|SYSTEM}-{SEQ:04d}`）；`research_sessions` 强制绑定，`agent_analysis`/`votes`/`evidence_packages`/`signals` 全部引用同一 ID。Agent 可另发 `query_id` 做独立取数，但必须单独记录，不得覆盖共享快照。 |
 | B5 | **止损/紧急撤离不等待 AI 投票** | Risk Engine 的 Kill Switch 与保护性平仓是独立于研究图的同步路径。 |
 | B6 | **未验证即未连接** | 所有外部源默认 `UNVERIFIED`；GUI 禁止将配置存在显示为连接成功。 |
 
@@ -61,7 +61,7 @@
 | M04 | `core/storage/` | PostgreSQL + TimescaleDB 可选扩展 + Redis 7.2 / **Valkey** 热缓存 | SQLAlchemy + Alembic 迁移 | P1 | 【已核查】compose 已锁 `redis:7.2-alpine`（BSD-3，合规）；禁止升 8.x，长期迁 Valkey |
 | M05 | `core/agents/` | 六阶段 LangGraph 图、5 免费 Agent、讨论与投票 | LangGraph + Ollama HTTP API | P2 | 【目标机验证】本地模型速度与质量 |
 | M06 | `core/llm/` | LiteLLM 网关、Evidence Package 组装、Function Calling 白名单 | LiteLLM（非 enterprise 目录） | P3 | 【已核查】主目录 MIT，价格动态 |
-| M07 | `core/budget/` | Budget Controller：预预留、并发锁、限流、降级 | Redis/Valkey 原子计数 + DB 账本 | P3 | 【假设】 |
+| M07 | `core/budget/` | Budget Controller：预预留、并发锁、限流、降级 | **`budget_ledger` 行锁 + version 乐观并发**；费率读 `model_rate_cards.effective_from`，禁止硬编码；Redis/Valkey 仅做缓存计数 | P3 | 【数据侧契约已定义】 |
 | M08 | `core/decision/` | OPA Rego 策略评估，输出 BUY/SELL/WAIT/BLOCK… | OPA（HTTP/gRPC） | P4 | 【已核查】Apache-2.0 |
 | M09 | `core/risk/` | 仓位、回撤、滑点、流动性、Kill Switch | 确定性 Python 规则 + 单测 | P4 | 【假设】参数需回测校准 |
 | M10 | `core/oms/` | 中央订单管理、幂等键、Demo/Live 隔离、成交回写 | 单一 OMS 实例 + 双账户上下文 | P4（Demo）/P6（Live） | 【假设】Live 默认锁定 |
@@ -148,8 +148,14 @@ flowchart TB
 
 **关键路径说明**：
 - 研究图只能经 `Query API` 读数据；AI 工具白名单中没有 `place_order`。
-- `Data Gate` 与 `Risk Engine` 同时通过，`OPA` 才可能输出 `BUY/SELL`。
+- `Data Gate` 必须输出 `ALLOW`（其余 `WAIT/BLOCK/CANCEL` 直接终止），且 `Risk Engine` 通过，`OPA` 才可能输出 `BUY/SELL`。
 - `Kill Switch` 路径：Risk Engine → OMS 直接平仓/撤单，**不经过 LangGraph、不等待投票**。
+
+**数据侧契约对齐（与 data-analyst 的 `DATA_CENTER.md` / `DATABASE_SCHEMA.md` 一致）**：
+- Function Calling 共 19 个，**全部只读**，无下单/撤单/转账函数；默认响应 ≤8KB、硬上限 32KB；每个返回都带 `snapshot_id`、`as_of_ts`、`data_age_ms`、`quality_status`。
+- 数据模型：PG16 + TimescaleDB 2；hypertable = `market_ticks` / `candles` / `orderbook_snapshots` / `fx_rates`；连续聚合 `candles_1h`、`candles_1d`；压缩 + 保留 + Parquet 归档。
+- 关键支撑表：`data_source_registry`（默认全 `UNVERIFIED`）、`fx_rates`、`data_quality_events`、`model_rate_cards`、`budget_ledger`、`account_balances`。
+- 所有外部源在目标电脑验证前 `enabled=false`，架构图与 GUI 均不得显示为已连接。
 
 ---
 
@@ -257,7 +263,8 @@ stateDiagram-v2
 | 市场数据 | 同一 Central Data Engine 快照（真实行情） | 同一快照 |
 | 成交模型 | 模拟手续费/滑点/订单簿深度/部分成交 | 交易所真实成交 |
 | OMS 实例 | 独立对象，禁止跨账户引用 | 独立对象 |
-| 数据表 | `demo_orders` / `demo_positions` / `demo_pnl` | `live_orders` / `live_positions` / `live_pnl` |
+| 数据表 | `positions_demo`；`orders.account_type=DEMO`；独立余额记录 | `positions_live`；`orders.account_type=LIVE`；独立余额记录 |
+| 幂等 | `orders.client_order_id` 物理唯一约束，Demo/Live 各自动生成独立幂等键，禁止跨账户复用 | 同左 |
 | 默认状态 | 启用 | **锁定**，需用户显式授权 + 二次确认 |
 | API Key | 不需要 | 加密存储、无提现权限、禁止发送给 AI |
 | Kill Switch | 本地模拟 | 真实撤单 + 保护性平仓 |
