@@ -10,7 +10,8 @@
 - 本机（云端开发环境）无 pydantic / pydantic-settings / fastapi / httpx 且禁止安装依赖。
   因此本文件只对**纯标准库模块**做真实执行集成；依赖 pydantic 的
   Function Calling 注册表与 Free Mode 编排以 ``skip`` 明确标注，绝不伪装为通过。
-- 真实 ``backend.app.data.gate.DataGate`` 已由 tech-engineer 任务 #15 落地；
+- 真实 ``backend.app.data.gate.DataGate`` 已由 tech-engineer 任务 #15 落地，
+  ``backend/app/data/__init__.py`` 也已提供包级导出（``QueryAPI`` / ``SourceRegistry``）。
   本文件的 ``_gate_from_probe`` 只是把「数据源探针判定」映射为 Decision Engine 的输入，
   是轻量集成适配层。完整 Data Gate 判定矩阵与跨层桥接见
   ``tests/test_data_engine_integration.py`` 的 ``RealDataEngineIntegrationTests``。
