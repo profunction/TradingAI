@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nightbrew AI Trading Terminal — 静态预览</title>
+<style>
+  :root { --bg:#020817; --fg:#f8fafc; --card:#020817; --sec:#1e293b; --muted:#94a3b8; --border:#1e293b; --accent:#3b82f6; --amber:#f59e0b; --red:#ef4444; --green:#22c55e; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--fg); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size:14px; line-height:1.5; }
+  .app { display:grid; grid-template-columns:240px 1fr; min-height:100vh; }
+  aside { border-right:1px solid var(--border); padding:16px 12px; display:flex; flex-direction:column; gap:4px; background:#020817; }
+  .brand { padding:8px 10px 16px; }
+  .brand h1 { font-size:15px; font-weight:600; letter-spacing:.02em; }
+  .brand p { font-size:11px; color:var(--muted); margin-top:2px; }
+  .brand .phase { display:inline-block; margin-top:8px; font-size:10px; padding:2px 8px; border:1px solid var(--border); border-radius:999px; color:var(--muted); }
+  nav a { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:6px; color:var(--muted); text-decoration:none; font-size:13px; }
+  nav a:hover { background:var(--sec); color:var(--fg); }
+  nav a.active { background:var(--sec); color:var(--fg); }
+  nav a .dot { width:6px; height:6px; border-radius:50%; background:var(--muted); flex:0 0 auto; }
+  nav a.active .dot { background:var(--accent); }
+  main { display:flex; flex-direction:column; min-width:0; }
+  .topbar { height:56px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 24px; }
+  .topbar .title { font-weight:600; }
+  .topbar .right { display:flex; gap:8px; }
+  .pill { font-size:11px; padding:4px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); background:transparent; cursor:pointer; }
+  .pill.on { color:var(--fg); border-color:var(--accent); }
+  .content { padding:24px; display:grid; gap:16px; align-content:start; }
+  .desc { color:var(--muted); font-size:13px; }
+  .card { border:1px solid var(--border); border-radius:8px; padding:16px; background:var(--card); }
+  .card h2 { font-size:13px; font-weight:500; margin-bottom:12px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:3px 9px; border-radius:999px; border:1px solid var(--border); color:var(--muted); letter-spacing:.04em; }
+  .badge.unverified { color:var(--amber); border-color:#78350f; background:rgba(245,158,11,.08); }
+  .badge.nodata { color:var(--muted); }
+  .badge.empty { color:var(--muted); }
+  .badge.locked { color:var(--red); border-color:#7f1d1d; background:rgba(239,68,68,.08); }
+  .empty { display:flex; flex-direction:column; gap:8px; padding:28px 16px; border:1px dashed var(--border); border-radius:8px; align-items:center; text-align:center; }
+  .empty .note { color:var(--muted); font-size:12px; max-width:420px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .kv { display:grid; grid-template-columns:160px 1fr; gap:8px 16px; font-size:13px; }
+  .kv .k { color:var(--muted); }
+  .kv .v { font-variant-numeric:tabular-nums; }
+  .kv .v.na { color:var(--muted); }
+  .kv .v.pending { color:var(--amber); font-size:11px; letter-spacing:.06em; }
+  .stat { border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .stat .l { font-size:11px; color:var(--muted); }
+  .stat .v { font-size:20px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .stat .v.muted { color:var(--muted); font-size:14px; font-weight:500; }
+  .chart { height:320px; border:1px dashed var(--border); border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--muted); position:relative; background: repeating-linear-gradient(0deg, transparent 0 39px, rgba(148,163,184,.06) 39px 40px), repeating-linear-gradient(90deg, transparent 0 59px, rgba(148,163,184,.06) 59px 60px); }
+  .chart .grid-label { position:absolute; top:10px; right:12px; font-size:10px; color:#475569; }
+  .toggles { display:flex; flex-wrap:wrap; gap:6px; }
+  .tog { font-size:11px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; color:var(--muted); }
+  .tog.on { color:var(--fg); border-color:var(--accent); }
+  .features { display:flex; flex-wrap:wrap; gap:8px; }
+  .feat { font-size:12px; padding:4px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); }
+  footer { margin-top:auto; padding:14px 24px; border-top:1px solid var(--border); color:var(--muted); font-size:11px; }
+  .sources { display:grid; grid-template-columns:repeat(2,1fr); gap:6px 16px; font-size:12px; }
+  .src { display:flex; justify-content:space-between; padding:6px 10px; border:1px solid var(--border); border-radius:6px; }
+  .src .n { color:var(--fg); }
+  .src .s { color:var(--amber); font-size:11px; }
+  .src .s.unsup { color:var(--red); }
+  .notice { border-left:3px solid var(--accent); padding:10px 14px; background:var(--sec); border-radius:0 8px 8px 0; font-size:12px; color:var(--muted); }
+  .notice b { color:var(--fg); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">
+      <h1>Nightbrew</h1>
+      <p>资本保全优先 · 证据化交易</p>
+      <span class="phase">第一阶段 · 骨架</span>
+    </div>
+    <nav id="nav"></nav>
+  </aside>
+  <main>
+    <div class="topbar">
+      <span class="title" id="pageTitle">总览仪表盘</span>
+      <div class="right">
+        <button class="pill">深色</button>
+        <button class="pill on">中文</button>
+        <span class="badge locked">LIVE 已锁定</span>
+      </div>
+    </div>
+    <div class="content" id="content"></div>
+    <footer>资本保全优先，不承诺任何盈利。Live 真实资金交易默认锁定。</footer>
+  </main>
+</div>
+<script>
+const NAV = [
+  ["overview","总览仪表盘","终端总览与导航入口。"],
+  ["market","实时行情","实时价格、订单簿与经过验证的市场数据源。"],
+  ["chart","专业交易图表","K 线、多时间周期与技术指标叠加。"],
+  ["research","AI 研究室","独立分析、互相审核与证据记录。"],
+  ["debate","AI 辩论与投票","讨论轮数、反对意见、投票与审批版本。"],
+  ["strategies","策略管理","策略适配器与市场状态分类。"],
+  ["demo","模拟交易","虚拟资金 + 真实行情 + 模拟成交。"],
+  ["live","真实交易","真实资金，默认锁定，须用户明确授权。"],
+  ["risk","风险管理","仓位限制、回撤控制与紧急停止。"],
+  ["data","数据中心","数据源注册表、质量状态与快照校验。"],
+  ["backtest","回测","滚动前推、样本外、蒙特卡洛与压力测试。"],
+  ["portfolio","投资组合","持仓、已实现盈亏与权益曲线。"],
+  ["cost","AI 成本管理","Token 用量、预算使用率与 API 费用。"],
+  ["health","系统健康","服务状态、依赖检查与诊断信息。"],
+  ["settings","设置","外观、语言、安全与交易授权。"],
+];
+const FEAT = {
+  overview:["含净收益与双重审批的交易信号卡","数据质量、新鲜度与异常检测","服务健康与依赖检查"],
+  market:["交易所与辅助数据源注册表","数据质量、新鲜度与异常检测","告警与诊断事件"],
+  chart:["带成交量的 K 线图","多时间周期","支撑阻力、入场区与止盈止损线"],
+  research:["五个独立 AI Agent","绑定数据快照的六阶段研究流程","带来源引用的结构化证据包","多轮辩论并完整保留反对意见"],
+  debate:["5/5 一致同意门槛","多轮辩论并完整保留反对意见","带来源引用的结构化证据包"],
+  strategies:["带幂等控制的中央订单管理","可配置风险限制与回撤停止","独立决策授权（OPA）"],
+  demo:["独立的 Demo 模拟资金账户","带幂等控制的中央订单管理"],
+  live:["独立的 Live 账户（默认锁定）","紧急停止与不等待 AI 投票的保护性平仓","可配置风险限制与回撤停止"],
+  risk:["可配置风险限制与回撤停止","紧急停止与不等待 AI 投票的保护性平仓","独立决策授权（OPA）"],
+  data:["交易所与辅助数据源注册表","数据质量、新鲜度与异常检测","告警与诊断事件"],
+  backtest:["滚动前推 / 样本外 / 蒙特卡洛 / 压力测试","持仓、成交与已实现盈亏"],
+  portfolio:["持仓、成交与已实现盈亏","权益曲线与回撤"],
+  cost:["每月 S$15 预算与 80% 预警","每日 / 每月 / 每次会议成本"],
+  health:["服务健康与依赖检查","告警与诊断事件"],
+  settings:["由用户控制的系统配置","独立的 Live 账户（默认锁定）"],
+};
+const SOURCES = [
+  ["OKX","UNVERIFIED"],["Coinbase","UNVERIFIED"],["Kraken","UNVERIFIED"],["Binance","UNVERIFIED"],
+  ["Luno","UNVERIFIED"],["Hata","UNSUPPORTED"],["Coinhako","UNVERIFIED"],["Independent Reserve","UNVERIFIED"],
+  ["MX Global","UNSUPPORTED"],["CoinGecko","UNVERIFIED"],["DefiLlama","UNVERIFIED"],["Alternative.me","UNVERIFIED"],
+  ["FRED","UNVERIFIED"],["MAS","UNVERIFIED"],["BNM","UNVERIFIED"],["SC Malaysia","UNVERIFIED"],
+];
+const AGENTS = ["Qwen","DeepSeek-R1","Llama","Mistral","Gemma"];
+const SIGNAL_FIELDS = ["Trading Pair","Exchange","Market","AI Mode","Strategy","Entry Price","Entry Zone","Stop Loss","Take Profit","Position Size","Expected Net Return","Estimated Trading Fees","Risk / Reward","AI Approval","Risk Approval","Signal Expiry","Data Timestamp","Explanation"];
+
+const navEl = document.getElementById('nav');
+const contentEl = document.getElementById('content');
+const titleEl = document.getElementById('pageTitle');
+let current = "overview";
+
+function badge(kind, text){ return `<span class="badge ${kind}">● ${text}</span>`; }
+function empty(kind, text, note){ return `<div class="empty">${badge(kind,text)}<div class="note">${note}</div></div>`; }
+
+function render(slug){
+  current = slug;
+  const item = NAV.find(n=>n[0]===slug);
+  titleEl.textContent = item[1];
+  navEl.innerHTML = NAV.map(([s,t])=>`<a href="#" data-s="${s}" class="${s===slug?'active':''}"><span class="dot"></span>${t}</a>`).join('');
+  navEl.querySelectorAll('a').forEach(a=>a.onclick=e=>{e.preventDefault();render(a.dataset.s);});
+  contentEl.innerHTML = view(slug);
+}
+function features(slug){ return `<div class="card"><h2>规划能力（路线图状态）</h2><div class="features">${FEAT[slug].map(f=>`<span class="feat">${f}</span>`).join('')}</div></div>`; }
+
+function view(slug){
+  switch(slug){
+    case "overview": return `
+      <div class="notice"><b>数据状态</b> — 尚未接入经过验证的数据源，因此不显示任何行情。禁止用虚构数据占位。</div>
+      <div class="grid3">
+        <div class="stat"><div class="l">AI 模式</div><div class="v">FREE</div></div>
+        <div class="stat"><div class="l">资金模式</div><div class="v">DEMO · USD 1,000</div></div>
+        <div class="stat"><div class="l">Live</div><div class="v" style="color:var(--red)">已锁定</div></div>
+      </div>
+      <div class="card"><h2>Trading Signal Card</h2>${empty("empty","EMPTY","EMPTY — no verified trading signal")}</div>
+      <div class="grid2"><div class="card"><h2>系统健康</h2>${empty("unverified","UNVERIFIED","未执行依赖探测，不预填 OK / DOWN。")}</div>
+      <div class="card"><h2>预算</h2><div class="kv"><span class="k">每月预算</span><span class="v">S$15.00</span><span class="k">每日预算</span><span class="v">S$0.50</span><span class="k">每次会议</span><span class="v">S$0.10</span><span class="k">今日已用</span><span class="v na">—（无付费调用）</span></div></div></div>
+      ${features(slug)}`;
+    case "chart": return `
+      <div class="desc">K 线、多时间周期与技术指标叠加。</div>
+      <div class="card"><h2>指标开关</h2>
+        <div class="toggles">${["1m","5m","15m","1h","4h","1d"].map(t=>`<span class="tog ${t==='1h'?'on':''}">${t}</span>`).join("")}</div>
+        <div class="toggles" style="margin-top:8px">${["EMA","SMA","RSI","MACD","Bollinger","ATR","VWAP","Supertrend"].map((t,i)=>`<span class="tog ${i<2?'on':''}">${t}</span>`).join("")}</div>
+      </div>
+      <div class="card"><h2>Professional Chart</h2>
+        <div class="chart"><span class="grid-label">lightweight-charts v4 · grid placeholder</span>
+          ${badge("nodata","NO DATA")}<div class="note" style="max-width:420px;color:var(--muted);font-size:12px;text-align:center">UNVERIFIED — 未接真实行情，不渲染任何 K 线。<br>接入后：K 线 + 成交量 + 支撑阻力 + Entry Zone + 止盈止损线 + BUY/SELL 标记</div>
+        </div></div>
+      ${features(slug)}`;
+    case "research": return `
+      <div class="desc">独立分析、互相审核与证据记录。</div>
+      <div class="card"><h2>Agents</h2>${empty("unverified","UNVERIFIED","UNVERIFIED — no agent session data")}</div>
+      <div class="card"><h2>六个研究阶段（每轮强制记录）</h2>
+        <div class="features">${["1 Independent Analysis","2 Peer Review","3 Cross Verification","4 Debate ≤3 轮","5 Revision","6 Final Vote"].map(s=>`<span class="feat">${s}</span>`).join("")}</div>
+        <div class="kv" style="margin-top:12px">${AGENTS.map(a=>`<span class="k">${a}</span><span class="v na">— / — / —</span>`).join("")}</div></div>
+      ${features(slug)}`;
+    case "debate": return `
+      <div class="desc">讨论轮数、反对意见、投票与审批版本。</div>
+      <div class="card"><h2>Debate Records</h2>${empty("nodata","NO DATA","NO DATA — no debate records")}</div>
+      <div class="card"><h2>审批门槛</h2><div class="kv"><span class="k">Free Mode</span><span class="v">5/5 免费模型同意同一 (approval_version, proposal_hash)</span><span class="k">Hybrid Mode</span><span class="v">5/5 付费模型同意同一版本；免费层无最终投票权</span><span class="k">数据错误 / 风险违规</span><span class="v" style="color:var(--red)">一律 BLOCK，投票不可覆盖</span></div></div>
+      ${features(slug)}`;
+    case "live": return `
+      <div class="notice" style="border-color:var(--red)"><b>LIVE 已锁定</b> — 真实资金交易须 admin + 二次确认（AUTHORIZE LIVE），默认关闭，禁止默认开启。</div>
+      <div class="card"><h2>Live Account</h2>${empty("locked","LOCKED","API Key 禁止提现权限、加密保存、禁止发送给 AI 模型。")}</div>
+      ${features(slug)}`;
+    case "data": return `
+      <div class="desc">数据源注册表、质量状态与快照校验。</div>
+      <div class="card"><h2>数据源注册表（19 源 · 运行时权威 data/registry.py）</h2>
+        <div class="sources">${SOURCES.map(([n,s])=>`<div class="src"><span class="n">${n}</span><span class="s ${s==='UNSUPPORTED'?'unsup':''}">${s}</span></div>`).join("")}</div>
+        <div class="note" style="margin-top:10px;color:var(--muted);font-size:12px">全部 enabled=false。未验证源调用行情函数一律返回 SOURCE_UNAVAILABLE。Hata / MX Global 无公开 API，标 UNSUPPORTED，不模拟连接。</div></div>
+      <div class="card"><h2>Data Gate 判定</h2><div class="kv"><span class="k">ALLOW</span><span class="v" style="color:var(--green)">关键数据 OK、TTL 内、≥2 源一致、时钟偏差 &lt;250ms</span><span class="k">WAIT</span><span class="v" style="color:var(--amber)">轻度过期（价格 5–10s）→ Demo 可继续，Live 暂停新授权</span><span class="k">BLOCK</span><span class="v" style="color:var(--red)">过期 / 缺失 / 分歧 / 断线 / 时钟偏差 &gt;5s → 禁止新授权</span><span class="k">CANCEL</span><span class="v">快照失效或价格偏离 &gt;0.3% → 撤销信号</span></div></div>
+      ${features(slug)}`;
+    case "cost": return `
+      <div class="desc">Token 用量、预算使用率与 API 费用。</div>
+      <div class="grid3"><div class="stat"><div class="l">每月预算</div><div class="v">S$15.00</div></div><div class="stat"><div class="l">80% 预警</div><div class="v">S$12.00</div></div><div class="stat"><div class="l">自动充值</div><div class="v" style="color:var(--red)">关闭</div></div></div>
+      <div class="card"><h2>用量</h2>${empty("empty","EMPTY","Free Mode 成本恒为 S$0；无付费调用记录。")}</div>
+      ${features(slug)}`;
+    case "health": return `
+      <div class="desc">服务状态、依赖检查与诊断信息。</div>
+      <div class="card"><h2>Health</h2>${empty("unverified","UNVERIFIED","点击后才 fetch /health，只展示真实响应或真实失败；默认不预填 OK/DOWN。")}</div>
+      <div class="card"><h2>已实现端点</h2><div class="kv"><span class="k">GET /health</span><span class="v">真实健康状态（依赖探测需开启）</span><span class="k">GET /api/status</span><span class="v">阶段 / 配置 / Live 锁定</span><span class="k">POST /api/oms/kill-switch</span><span class="v">撤单 + 锁 Live（operator/admin）</span><span class="k">GET /api/oms/status</span><span class="v">订单 / 持仓 / Live 锁定</span><span class="k">GET /api/exchange/sources</span><span class="v">数据源探针清单</span></div></div>
+      ${features(slug)}`;
+    case "settings": return `
+      <div class="desc">外观、语言、安全与交易授权。</div>
+      <div class="grid2">
+        <div class="card"><h2>主题</h2><div class="toggles"><span class="tog on">深色</span><span class="tog">浅色</span></div></div>
+        <div class="card"><h2>语言</h2><div class="toggles"><span class="tog">English</span><span class="tog on">简体中文</span><span class="tog">Bahasa Melayu</span></div></div>
+      </div>
+      <div class="card"><h2>安全区</h2>${empty("locked","LOCKED","Live 授权需 admin + 二次确认；AI 无写权限。此处不提供假解锁控件。")}</div>
+      ${features(slug)}`;
+    case "demo": return `
+      <div class="desc">虚拟资金 + 真实行情 + 模拟成交。</div>
+      <div class="grid3"><div class="stat"><div class="l">初始资金</div><div class="v">USD 1,000</div></div><div class="stat"><div class="l">持仓</div><div class="v muted">—（无快照）</div></div><div class="stat"><div class="l">已实现盈亏</div><div class="v muted">—（无成交）</div></div></div>
+      <div class="card"><h2>Orders</h2>${empty("empty","EMPTY","无有效快照时拒绝成交，不伪造 PnL。")}</div>
+      ${features(slug)}`;
+    default: return `<div class="desc">${NAV.find(n=>n[0]===slug)[2]}</div><div class="card"><h2>${NAV.find(n=>n[0]===slug)[1]}</h2>${empty("unverified","UNVERIFIED","尚未接入经过验证的数据源。")}</div>${features(slug)}`;
+  }
+}
+render("overview");
+</script>
+</body>
+</html>
