@@ -138,6 +138,16 @@ def test_run_returns_session_and_status_completes_with_5of5(
     # 25+25+25+20+25+10 = 130：六阶段 × 5 Agent 的真实计量逐条透传，不伪造
     assert total_output_tokens == 130
 
+    # 每条记录都必须回显该阶段真实输出：此前 StageRecord 只在阶段 1/6 有专用字段，
+    # peer_review / cross_verification / debate / revision 的摘要恒为空。
+    assert all(rec["summary"] for rec in status["records"]), "存在空摘要记录"
+    assert {rec["stage"] for rec in status["records"]} == {
+        "independent_analysis", "peer_review", "cross_verification",
+        "debate", "revision", "final_vote",
+    }
+    assert any(rec["summary"].startswith("peer:") for rec in status["records"])
+    assert any(rec["summary"].startswith("revise:") for rec in status["records"])
+
 
 def test_second_run_while_active_returns_409(client: TestClient) -> None:
     fake = free_research._RunState(session_id="RES-conflict")

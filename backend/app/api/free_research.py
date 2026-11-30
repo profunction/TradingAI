@@ -155,7 +155,9 @@ def _record_to_dict(rec: Any) -> dict[str, Any]:
         "output_tokens": rec.output_tokens,
         "api_calls": rec.api_calls,
         "actual_cost_sgd": str(rec.actual_cost),
-        "summary": (rec.independent_output or rec.final_conclusion)[:240],
+        "summary": (
+            rec.stage_output or rec.independent_output or rec.final_conclusion
+        )[:240],
         "dissent_count": len(rec.dissent_evidence),
     }
 

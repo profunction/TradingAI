@@ -91,6 +91,10 @@ class StageRecord:
     stage: str
     snapshot_id: str
     data_version: str
+    # 本阶段该 Agent 的真实输出原文（各阶段通用）。independent_output / final_conclusion
+    # 是 §5.2 的语义专用字段，只在阶段 1 / 6 有值；其余阶段此前无从回显，导致 GUI 记录
+    # 摘要为空。stage_output 只做展示，不参与任何门禁判定。
+    stage_output: str = ""
     independent_output: str = ""
     support_evidence: list[str] = field(default_factory=list)
     dissent_evidence: list[str] = field(default_factory=list)

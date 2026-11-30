@@ -148,6 +148,7 @@ class FreeModeFlow:
             stage=str(stage),
             snapshot_id=session.request.snapshot_id,
             data_version=session.request.data_version,
+            stage_output=content,
             independent_output=content if stage is Stage.INDEPENDENT_ANALYSIS else "",
             support_evidence=list(source.support_evidence) if output is not None else [],
             dissent_evidence=dissent,
