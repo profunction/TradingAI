@@ -29,7 +29,7 @@ from backend.app.security.rbac import PermissionDenied, Role
 from backend.app.strategies.adapter import Signal, SignalDirection
 
 ROOT = Path(__file__).resolve().parents[1]
-NOW = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)  # 2026-12-01：改为动态基准，避免跨天后信号/预算窗口失效
 SNAPSHOT = "SNP-20261130T100000000Z-FREE-0001"
 
 try:  # 依赖缺失时跳过端点测试，不假装已验证

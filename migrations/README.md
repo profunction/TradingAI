@@ -3,9 +3,12 @@
 > 版本：v1.0（Phase 1 实现） | 作者：tech-engineer（程远）
 > 依据：`docs/DATABASE_SCHEMA.md`（可执行 DDL 规格）、`docs/DATA_CENTER.md`
 
-**状态声明**：本目录只是可执行 SQL 规格，**尚未在任何 PostgreSQL 实例上执行**。
-Cloud-First 约束下，本机不连真实 DB、不装 Docker/TimescaleDB。数据源全部默认
-`status=UNVERIFIED / enabled=false`，本文件不构成「数据库已建立 / 数据源已连通」的证据。
+**状态声明**：001–009 仍只是可执行 SQL 规格，**尚未在任何 PostgreSQL 实例上执行**
+（依赖 TimescaleDB；本机 5432 系统 PG 17.11 只装了 `pgcrypto`）。P2 阶段新增的
+`010_api_usage_error_code.sql` 与 `011_p2_research_archive.sql` 已在本机 5432 的
+`nightbrew` 库实跑：`011` 是幂等、无 TimescaleDB 依赖的**研究层最小 schema**，仅供
+Free Mode 会话审计归档，**不代表完整数据库 / 数据中心已建立**。数据源全部默认
+`status=UNVERIFIED / enabled=false`，本文件不构成「数据源已连通」的证据。
 
 ---
 
@@ -41,6 +44,14 @@ Redis 侧与数据中心热缓存统一锁定 `redis:7.2-alpine`（BSD-3-Clause�
 | 007 | `007_budget_audit.sql` | `model_rate_cards`（**无预置价格**）/ `api_usage` / `budget_ledger` / `budget_reservations` / `audit_logs` / `users` / `roles` / `user_roles` / `rate_limit_counters` | 004 |
 | 008 | `008_views.sql` | `v_equity_curve`、`candles_1h` / `candles_1d` 连续聚合 + 刷新 / 保留策略 | 002、005 |
 | 009 | `009_rls.sql` | RLS 策略与最小权限说明 | 005 |
+| 010 | `010_api_usage_error_code.sql` | `api_usage.error_code` 稳定错误码（`NO_CREDIT` 等） | 007 |
+| 011 | `011_p2_research_archive.sql` | **P2**：研究层最小可运行 schema + 保真扩展列；幂等、无 TimescaleDB 依赖，可独立执行 | 002、004（表已存在时只补列/索引） |
+
+> `011` 与 001–009 不同：**全部语句带 `IF NOT EXISTS` 守卫，可重复执行**；
+> 它不含 hypertable / 连续聚合，因此在未装 TimescaleDB 的实例上也能跑。
+> 目标电脑若已按 001–009 建好表，`011` 只会 `ADD COLUMN IF NOT EXISTS` 补上
+> `approval_version` / `proposal_hash` / `original_decision` / `source_status` 等保真列。
+> 迁移命令：`python scripts/migrate_sessions_to_pg.py`（自动执行 `011` 并做 JSON↔PG 对账）。
 
 执行示例（Windows Git Bash / PowerShell 同理）：
 

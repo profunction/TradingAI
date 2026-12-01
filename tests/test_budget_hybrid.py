@@ -41,7 +41,7 @@ from backend.app.llm.hybrid_review import (
     VerdictStatus,
 )
 
-NOW = datetime(2026, 11, 30, 9, 45, tzinfo=UTC)
+NOW = datetime.now(UTC)  # 2026-12-01：改为动态基准，避免跨天后预算窗口失效
 FINAL_PAYLOAD = {
     "symbol": "BTC/USDT",
     "side": "BUY",

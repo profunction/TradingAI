@@ -30,7 +30,7 @@ from backend.app.agents.free_mode import (
 )
 from backend.app.api import require_view
 from backend.app.security.rbac import PermissionDenied
-from backend.app.storage import session_store
+from backend.app.storage import session_pg, session_store
 
 router = APIRouter()
 
@@ -120,6 +120,33 @@ def _state_from_snapshot(data: dict[str, Any]) -> _RunState:
         result=data.get("result"),
         error=data.get("error"),
     )
+
+
+def _persist_to_postgres(snapshot: dict[str, Any]) -> str | None:
+    """P2：把真实会话同步写入 PostgreSQL 审计库（best-effort）。
+
+    返回 None = 成功或「无需入库」；返回字符串 = 失败原因，由调用方如实呈现。
+    DB 不可用 / schema 未建 / 单测 mock 会话都不得影响 Free Mode 的研究结果：
+    研究是真跑出来的，不能因为归档故障被标成 FAILED 或伪装成成功。
+    """
+    # 不完整的会话（启动即失败）与单测 fake agent 没有可审计的推理记录，
+    # 直接跳过：既避免单测连真库，也避免把空会话 / mock 写进审计表。
+    if session_pg.validate_snapshot(snapshot):
+        return None
+    try:
+        from backend.app.db import records
+
+        engine = records.get_engine()
+        with engine.begin() as conn:
+            session_pg.import_snapshot(conn, snapshot)
+            check = session_pg.verify_against_snapshot(
+                conn, str(snapshot["session_id"]), snapshot
+            )
+            if not check["ok"]:
+                raise RuntimeError("；".join(check["mismatches"]))
+        return None
+    except Exception as exc:  # noqa: BLE001 - 归档故障必须如实呈现，不吞掉
+        return f"{type(exc).__name__}: {exc}"
 
 
 def _hydrate_sessions() -> None:
@@ -303,15 +330,31 @@ def _execute(state: _RunState, flow: FreeModeFlow, request: ResearchRequest) -> 
             state.error = f"{type(exc).__name__}: {exc}"
             state.finished_at = datetime.now(UTC)
 
-    # 无论成功还是失败都落盘，保证历史会话可回溯。写盘失败只记日志，不改会话状态——
-    # 会话本身是真跑出来的，不能因为磁盘问题被标成 FAILED。
+    # 无论成功还是失败都归档，保证历史会话可回溯。归档失败只如实记录，
+    # 不改会话状态——会话本身是真跑出来的，不能因为磁盘 / DB 问题被标成 FAILED。
+    # JSON 是权威回放源；PG 是 P2 的关系型审计副本，二者写入互不阻断。
     with _LOCK:
         snapshot = state.snapshot()
+    archive_errors: list[str] = []
     try:
         session_store.save(snapshot)
     except (OSError, ValueError) as exc:
+        archive_errors.append(f"会话存档失败：{type(exc).__name__}")
+    pg_error = _persist_to_postgres(snapshot)
+    if pg_error:
+        archive_errors.append(f"PostgreSQL 审计入库失败：{pg_error}")
+    if archive_errors:
         with _LOCK:
-            state.error = f"{state.error or ''} | 会话存档失败：{type(exc).__name__}".strip(" |")
+            state.error = (
+                f"{state.error or ''} | " + " | ".join(archive_errors)
+            ).strip(" |")
+            # 重新落盘，让 JSON 与内存状态一致；归档告警属于元数据，
+            # 不改变研究结论，PG 中的 raw_snapshot 仍是导入时的原始快照。
+            updated = state.snapshot()
+        try:
+            session_store.save(updated)
+        except (OSError, ValueError):
+            pass
 
 
 @router.get("/api/research/free/agents")
@@ -431,6 +474,34 @@ def free_sessions(role: str = "viewer") -> dict:
         ]
     items.sort(key=lambda item: item["started_at"], reverse=True)
     return {"sessions": items}
+
+
+@router.get("/api/research/free/archive")
+def free_archive(role: str = "viewer", limit: int = 50) -> dict:
+    """P2：只读列出 PostgreSQL 审计库中的研究会话（关系表，非运行态）。
+
+    与 /api/research/free/sessions（进程内存 + JSON 回放）互补。DB 不可用 /
+    schema 未执行时返回 503 并如实说明，绝不返回空列表冒充「没有会话」。
+    """
+    _role_or_403(role)
+    try:
+        from backend.app.db import records
+
+        engine = records.get_engine()
+        with engine.connect() as conn:
+            items = session_pg.list_sessions(conn, limit=limit)
+    except Exception as exc:  # noqa: BLE001 - 归档不可用必须显式报错
+        # 不带异常正文，避免连接串 / 凭据经错误消息外泄
+        raise HTTPException(
+            status_code=503,
+            detail=f"PG_ARCHIVE_UNAVAILABLE: {type(exc).__name__}",
+        ) from exc
+    return {
+        "sessions": items,
+        "source": "postgresql",
+        "schema": "011_p2_research_archive",
+        "count": len(items),
+    }
 
 
 @router.get("/api/research/free/status/{session_id}")

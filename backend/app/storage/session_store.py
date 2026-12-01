@@ -29,6 +29,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 def sessions_dir() -> Path:
     """会话存档目录；可用 FREE_SESSION_DIR 覆盖（测试用）。"""
     configured = os.environ.get("FREE_SESSION_DIR")
+    if not configured and os.environ.get("PYTEST_CURRENT_TEST"):
+        # 二次防护：即使 conftest 的 fixture 未来被改动，也不允许单测的 mock 会话
+        # 悄悄落进生产目录。fail fast 比事后清理可靠。
+        raise RuntimeError(
+            "pytest 运行期间未设置 FREE_SESSION_DIR；拒绝写入生产存档目录 "
+            "var/sessions/，避免 mock 会话污染审计数据（见 tests/conftest.py）"
+        )
     target = Path(configured) if configured else _REPO_ROOT / "var" / "sessions"
     target.mkdir(parents=True, exist_ok=True)
     return target

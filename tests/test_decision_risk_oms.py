@@ -41,7 +41,10 @@ from backend.app.strategies.adapter import (
 from backend.app.strategies.bridges import BridgeConfig, FreqAIBridge, NFIBridge, OctoBotGridBridge
 
 D = Decimal
-NOW = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
+# 2026-12-01 修复：原本写死 datetime(2026, 11, 30, 10, 0)，跨天后
+# Signal.is_expired()（用真实 now）会让全部信号过期，8 个用例莫名失败。
+# 测试基准时间必须跟当前时间一起走，不能是历史常量。
+NOW = datetime.now(UTC)
 SNAPSHOT = "SNP-20261130T100000000Z-FREE-0001"
 
 

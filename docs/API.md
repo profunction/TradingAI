@@ -57,7 +57,7 @@
 
 ## 2. HTTP 端点总表
 
-### 2.1 业务 / 健康端点（8 个，已实现）
+### 2.1 业务 / 健康端点（研究 / OMS / 健康，10 个已实现）
 
 | # | 方法 | 路径 | 定义文件 | 权限要求 | 副作用 |
 | --- | --- | --- | --- | --- | --- |
@@ -69,7 +69,8 @@
 | 6 | `GET` | `/api/research/free/agents` | `api/free_research.py` | `VIEW` | 只读；只装配对象，不调用模型 |
 | 7 | `POST` | `/api/research/free/run` | `api/free_research.py` | `VIEW` | **有**：启动后台研究线程 + 真实本地模型推理（零 API 费用） |
 | 8 | `GET` | `/api/research/free/status/{session_id}` | `api/free_research.py` | `VIEW` | 只读；会话快照（内存 + 磁盘回放） |
-| 9 | `GET` | `/api/research/free/sessions` | `api/free_research.py` | `VIEW` | 只读；列出全部会话摘要 |
+| 9 | `GET` | `/api/research/free/sessions` | `api/free_research.py` | `VIEW` | 只读；列出全部会话摘要（内存 + JSON 回放） |
+| 10 | `GET` | `/api/research/free/archive` | `api/free_research.py` | `VIEW` | 只读；列出 PostgreSQL 审计库中的会话摘要（P2，§4.6.5） |
 
 ### 2.2 框架自动提供的文档端点（3 个）
 
@@ -79,8 +80,10 @@
 | `GET` | `/openapi.json` | OpenAPI Schema（**端点权威来源**） |
 | `GET` | `/redoc` | ReDoc |
 
-**合计：11 个可访问 HTTP 路径**（8 个业务/健康 + 3 个文档）。
-另有 `GET /api/v1/sources/status`、`/snapshots/current` 等规划端点，**当前均不存在**（§8）。
+**端点权威来源始终是 `GET /openapi.json`**：上表只列研究 / OMS / 健康业务端点，
+`/api/market/*`（真实交易所行情）、`/api/llm/*`（付费 AI 就绪状态与费用）见后续章节，
+`/docs`、`/openapi.json`、`/redoc` 由框架自动提供。另有 `GET /api/v1/sources/status`、
+`/snapshots/current` 等规划端点，**当前均不存在**（§8）。
 
 ---
 
@@ -200,11 +203,13 @@ curl -sS http://127.0.0.1:8000/health
     "/health", "/api/status", "/docs", "/openapi.json",
     "/api/research/free/agents", "/api/research/free/run",
     "/api/research/free/status/{session_id}",
-    "/api/research/free/sessions"
+    "/api/research/free/sessions", "/api/research/free/archive",
+    "/api/market/sources", "/api/market/tickers", "/api/market/candles"
   ],
   "not_yet_implemented": [
-    "real-time market data", "hybrid paid-AI research mode", "strategy engine",
-    "decision and risk engine", "demo and live trading", "backtesting"
+    "websocket streaming market data", "hybrid paid-AI research mode",
+    "strategy engine", "decision and risk engine", "demo and live trading",
+    "backtesting"
   ]
 }
 ```
@@ -434,12 +439,18 @@ debate → revision → final_vote → finalize` 逐阶段发布进度；每阶�
 | 404 | `SESSION_NOT_FOUND`：未知 `session_id` |
 | 403 | 角色无 VIEW 权限 |
 
-> **会话持久化（2026-11-30 变更）**：此前会话只存在进程内存，后端重启即丢失，历史会话
-> 无法回溯，与「证据可审计」冲突。现在会话结束后会把 `snapshot()` 原子写入
-> `var/sessions/<session_id>.json`，进程启动时由 `session_store.load_all()` 读回，
-> 因此重启后旧 `session_id` **仍然有效**。这是过渡方案：本机 PostgreSQL（5433）当前
-> 未运行，落盘只做原样回放、不做聚合；目标设计是把 records / votes / proposal_hash
-> 落成带索引的关系表。可用 `FREE_SESSION_DIR` 覆盖存档目录。
+> **会话持久化（P2，2026-12-01 变更）**：此前会话只存在进程内存，后端重启即丢失。
+> 现在会话结束后同时写两处：
+> 1. `var/sessions/<session_id>.json` 原子落盘，进程启动时由
+>    `session_store.load_all()` 读回 —— **JSON 是权威回放源**，重启后旧 `session_id` 仍有效；
+> 2. PostgreSQL 关系表（`migrations/011_p2_research_archive.sql`）—— **审计视图**，
+>    由 `backend/app/storage/session_pg.py` 把推理记录、投票、辩论、证据包、
+>    `approval_version` / `proposal_hash` 双字段契约逐条落库，写后立即做 JSON↔PG 对账。
+>
+> PG 写入是 best-effort：DB 不可用 / schema 未执行时只把错误如实记进会话 `error`，
+> **不会把真跑出来的会话标成 FAILED，也不会阻断 Free Mode**。单测 mock 会话经
+> `validate_snapshot()` 拒绝，永不进审计库；`_test_fixtures/` 目录同样被迁移 CLI 排除。
+> 可用 `FREE_SESSION_DIR` 覆盖存档目录；迁移命令见 §4.6.5。
 
 #### 4.6.4 `GET /api/research/free/sessions`
 
@@ -467,6 +478,34 @@ curl -sS "http://127.0.0.1:8000/api/research/free/status/RES-<session_id>"
 curl -sS "http://127.0.0.1:8000/api/research/free/sessions"
 ```
 
+#### 4.6.5 `GET /api/research/free/archive`（P2 PostgreSQL 审计视图）
+
+只读列出 `research_sessions` 关系表中的会话摘要，**不是运行态**（运行态看 §4.6.4）。
+数据库不可用或 `011` schema 未执行时返回 `503 PG_ARCHIVE_UNAVAILABLE`，
+不返回空列表冒充「没有会话」。
+
+| 字段 | 说明 |
+| --- | --- |
+| `session_key` | 原始会话 ID（如 `RES-bfa745c0527c`） |
+| `status` / `source_status` | 决策态（`NO_TRADE`）/ 原始运行态（`COMPLETED`），分列保真 |
+| `final_decision` | 终态结论 |
+| `approval_version` / `proposal_hash` | 5/5 双字段一致契约 |
+| `data_mode` / `snapshot_id` | 数据模式与绑定的 FROZEN 快照 |
+| `analysis_rows` / `vote_rows` / `valid_votes` / `debate_rows` / `evidence_rows` | 真实落库行数 |
+| `output_tokens` | 真实 output tokens 合计（Free Mode 零 API 费用） |
+
+导入与对账（本机 5432 系统 PG 17.11；被取消的 5433 便携实例不重启）：
+
+```bash
+python scripts/migrate_sessions_to_pg.py --dry-run   # 只校验，不写入
+python scripts/migrate_sessions_to_pg.py             # 幂等导入 + 逐字段对账
+curl -sS "http://127.0.0.1:8000/api/research/free/archive"
+```
+
+映射约定：`COMPLETED`（运行态）→ `status=NO_TRADE`（取自 `result.status`），原值存
+`source_status`；`APPROVE→AGREE`、`REJECT→DISAGREE`，原票型存 `votes.original_decision`。
+未知票型直接抛错并回滚，绝不静默丢票；原始 JSON 全量保存在 `meta.raw_snapshot`。
+
 ---
 
 ## 5. 错误码速查
@@ -478,6 +517,7 @@ curl -sS "http://127.0.0.1:8000/api/research/free/sessions"
 | `api/free_research.py` | `FREE_MODE_NOT_CONFIGURED` | 5 个 `OLLAMA_MODEL_*` 缺失或家族重复 | 503 |
 | `api/free_research.py` | `RESEARCH_IN_PROGRESS` | 已有会话 RUNNING，同时只允许一个 | 409 |
 | `api/free_research.py` | `SESSION_NOT_FOUND` | 未知 `session_id`（含后端重启后旧 id） | 404 |
+| `api/free_research.py` | `PG_ARCHIVE_UNAVAILABLE` | PostgreSQL 审计库不可用 / `011` schema 未执行 | 503 |
 | `main.py` | `degraded` | 依赖检查开启且 DB/Redis 任一不可用 | 503 |
 | FastAPI | `422 Unprocessable Entity` | 请求参数/头类型校验失败 | 422 |
 | Function Calling（`DATA_CENTER.md` §7.4） | `STALE_SNAPSHOT` | 快照过期 / 非 FROZEN | 非 HTTP |
@@ -633,7 +673,7 @@ GUI 十五页面（任务 #14 / #17）已完成，但**页面存在不等于后�
 | 5 | 19 Function 的运行时注册表与信封裁剪 | `agents/functions.py` 需 pydantic | 装 pydantic 后运行两个集成测试中的 `skipUnless` 用例；参数 schema 已按服务端 `FUNCTION_CATALOG` 重写（AST 静态核对 19/19 一致），#19 一致性断言与运行时行为待验收 |
 | 6 | 数据源 `VERIFIED` 判定 | 运行时权威为 `data/registry.py` 的 19 个源：17 `UNVERIFIED` + 2 `UNSUPPORTED`（HATA / MX_GLOBAL），全部 `enabled=false` | 目标电脑执行 `scripts/probe_sources.py` 并人工签署 `verified_by`；`003_sources_quality.sql` 的 19 行 seed 同口径 |
 | 7 | 交易所 API / Live 成交 | 未连接；`LiveAccount._apply_fill` 明确 `NotImplementedError` | Phase 6 后续在目标电脑实测 |
-| 8 | 9 个 migrations SQL 在 PG16 / TimescaleDB2 实例执行 | **从未在任何实例执行**；`[PG-FALLBACK]` 内嵌降级注释亦未实跑 | 目标电脑按 `migrations/README.md` §2 顺序实跑并核对 §6 的 S01–S10 |
+| 8 | migrations SQL 在 PG16 / TimescaleDB2 实例执行 | **001–009 全套仍未执行**（依赖 TimescaleDB，本机 5432 只装了 pgcrypto）；`010`（`api_usage.error_code`）与 `011`（P2 研究层，幂等、无 TimescaleDB 依赖）已在 5432 系统 PG 17.11 实跑；`[PG-FALLBACK]` 降级注释未实跑 | 目标电脑按 `migrations/README.md` §2 顺序实跑 001–009 并核对 §6 的 S01–S10 |
 | 9 | 数据中心契约与 DDL 的落库一致性 | 11 态质量枚举（10 可入库 + `UNVERIFIED` 不入库）、`budget_reservations` / `rate_limit_counters` 两表仅静态核对 | 见 `TROUBLESHOOTING.md` §12；Timescale License 法务结论、RLS 角色名与 `security/rbac.py` 对齐、地区探针 / Parquet 归档均待目标电脑验证 |
 
 **结论**：当前 API 是「骨架 + Kill Switch 闭环」的真实实现，

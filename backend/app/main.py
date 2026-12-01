@@ -140,6 +140,7 @@ def api_status(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
             "/api/research/free/run",
             "/api/research/free/status/{session_id}",
             "/api/research/free/sessions",
+            "/api/research/free/archive",
             "/api/market/sources",
             "/api/market/tickers",
             "/api/market/candles",
