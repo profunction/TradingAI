@@ -81,8 +81,13 @@ jobs:
       - name: Install from a path with spaces
         shell: cmd
         run: |
-          call "Nightbrew Workspace\install.bat" < NUL
-          if errorlevel 1 exit /b 1
+          call "Nightbrew Workspace\install.bat" < NUL > install.log 2>&1
+          set "INSTALL_RESULT=%ERRORLEVEL%"
+          if not "%INSTALL_RESULT%"=="0" (
+            echo ::error::install.bat exited with code %INSTALL_RESULT%
+            powershell -NoProfile -Command "Get-Content install.log -Encoding UTF8 -Tail 14 | ForEach-Object { Write-Output ('::error::' + $_) }"
+            exit /b %INSTALL_RESULT%
+          )
           "Nightbrew Workspace\.venv\Scripts\python.exe" -c "import ccxt"
 
       - name: Install frontend dependencies

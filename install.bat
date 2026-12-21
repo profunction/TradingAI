@@ -58,7 +58,7 @@ if errorlevel 1 (
 )
 
 echo [5/6] 检测硬件并输出本地模型档位建议
-python scripts\detect_hardware.py
+python -X utf8 scripts\detect_hardware.py
 if errorlevel 1 (
   echo [错误] 硬件检测失败；请记录输出后手工排查。
   exit /b 7
