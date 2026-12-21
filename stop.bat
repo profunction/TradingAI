@@ -5,7 +5,7 @@ REM 顺序：先请求 Kill Switch 撤销挂单并锁定 Live，再停止本地�
 REM 注意：Kill Switch HTTP 端点需由 API 层实现并在目标电脑验证；本脚本不假定它已存在。
 REM =============================================================================
 setlocal EnableExtensions EnableDelayedExpansion
-cd /d "%~dp0.."
+cd /d "%~dp0" || exit /b 2
 
 set "KILL_SWITCH_URL=http://127.0.0.1:8000/api/oms/kill-switch"
 

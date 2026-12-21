@@ -186,7 +186,14 @@ def fetch_tickers(
             try:
                 quote = future.result()
             except MarketDataError as exc:
-                failures.append({"exchange": exchange, "symbol": symbol, "code": exc.code, "message": exc.message})
+                failures.append(
+                    {
+                        "exchange": exchange,
+                        "symbol": symbol,
+                        "code": exc.code,
+                        "message": exc.message,
+                    }
+                )
                 continue
             except Exception as exc:  # noqa: BLE001
                 failures.append(
@@ -239,7 +246,8 @@ def fetch_ohlcv(
         rows = client.fetch_ohlcv(normalized, timeframe=timeframe, limit=limit)
     except Exception as exc:  # noqa: BLE001
         raise MarketDataError(
-            "OHLCV_FETCH_FAILED", f"{exchange_id} {normalized} {timeframe}: {type(exc).__name__}: {exc}"
+            "OHLCV_FETCH_FAILED",
+            f"{exchange_id} {normalized} {timeframe}: {type(exc).__name__}: {exc}",
         ) from exc
 
     bars: list[dict[str, Any]] = []

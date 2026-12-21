@@ -10,6 +10,8 @@
 
 ## 1. 两种安装路径
 
+当前下载入口是源码，使用[本地启动步骤](../README.md#在-windows-上打开终端)。安装包流程供维护者在发布前验收。
+
 | 路径 | 适用人群 | 入口 | Git 要求 |
 | --- | --- | --- | --- |
 | **GitHub Releases 安装包**（推荐给不懂 Git 的用户） | 只想使用的目标电脑用户 | 下载 `NightbrewSetup.exe` → 双击安装 → 首次运行 `install.bat` | 不需要 |
@@ -45,21 +47,24 @@
 
 ## 3. 源码安装（Git 用户）
 
-前置条件：Windows 10/11、Python 3.11+、Git、PostgreSQL 客户端（含 `pg_dump`）、
-可选 Node.js（仅前端需要）、可选 Ollama（Free Mode 需要）。
+前置条件：Windows 10/11、Python 3.11+、Git、Node.js 20+。
+PostgreSQL 客户端（含 `pg_dump`）用于数据库备份，Ollama 用于 Free Mode。
 
 ```bat
 git clone https://github.com/profunction/TradingAI.git
 cd TradingAI
 copy .env.example .env
 install.bat
+cd frontend
+npm ci
+cd ..
 start.bat
 ```
 
 `install.bat` 的行为：
 1. 检查 Python 版本与项目根目录；
 2. 幂等创建 `.venv`（已存在则跳过）；
-3. 安装项目依赖，**不安装 TA-Lib 等可选重型依赖**；
+3. 安装项目依赖和 CCXT 公开行情依赖；
 4. 调用 `scripts/detect_hardware.py` 输出硬件档位建议；
 5. 检测 Ollama；如用户明确输入 `Y` 才提示手动下载模型；
 6. 若 `.env` 不存在则复制模板，已存在则不覆盖。

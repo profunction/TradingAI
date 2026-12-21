@@ -4,7 +4,7 @@ REM Nightbrew AI Trading Terminal — 卸载脚本（骨架，Phase 6）
 REM 默认保留数据、备份、配置与本地模型；必须输入 UNINSTALL 二次确认。
 REM =============================================================================
 setlocal EnableExtensions EnableDelayedExpansion
-cd /d "%~dp0.."
+cd /d "%~dp0" || exit /b 2
 
 net session >nul 2>&1
 if errorlevel 1 echo [提示] 非管理员会话；删除 Python 环境时可能需要更高权限。

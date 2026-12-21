@@ -22,10 +22,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Mapping
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -226,7 +227,7 @@ def _parse_ts(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _digest(parts: Any, *, prefix: str = "sha256:") -> str:
@@ -360,7 +361,7 @@ def import_snapshot(conn: Connection, snapshot: Mapping[str, Any]) -> ImportRepo
         "raw_snapshot": dict(snapshot),
         "import": {
             "schema": "011_p2_research_archive",
-            "imported_at": datetime.now(timezone.utc).isoformat(),
+            "imported_at": datetime.now(UTC).isoformat(),
             "policy": "no inference; original JSON preserved verbatim",
         },
         "placeholder_note": placeholder_note,

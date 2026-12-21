@@ -102,7 +102,9 @@ def insert_api_usage(
         "api_calls": int(api_calls),
         "data_query_count": int(data_query_count),
         "actual_cost": Decimal(str(actual_cost)),
-        "estimated_cost": Decimal(str(estimated_cost if estimated_cost is not None else actual_cost)),
+        "estimated_cost": Decimal(
+            str(estimated_cost if estimated_cost is not None else actual_cost)
+        ),
         "call_status": call_status,
         "error_code": error_code,
     }
@@ -142,7 +144,9 @@ def recent_api_usage(limit: int = 20) -> list[dict[str, Any]]:
             "output_tokens": row["output_tokens"],
             # Decimal 不能直接 JSON 序列化
             "actual_cost": float(row["actual_cost"]) if row["actual_cost"] is not None else None,
-            "estimated_cost": float(row["estimated_cost"]) if row["estimated_cost"] is not None else None,
+            "estimated_cost": (
+                float(row["estimated_cost"]) if row["estimated_cost"] is not None else None
+            ),
             "call_status": row["call_status"],
             "error_code": row["error_code"],
             "called_at": row["called_at"].isoformat() if row["called_at"] else None,
@@ -157,7 +161,9 @@ def spend_totals() -> dict[str, Any]:
         """
         SELECT
             COALESCE(SUM(actual_cost) FILTER (WHERE called_at::date = CURRENT_DATE), 0) AS today,
-            COALESCE(SUM(actual_cost) FILTER (WHERE date_trunc('month', called_at) = date_trunc('month', CURRENT_DATE)), 0) AS month,
+            COALESCE(SUM(actual_cost) FILTER (
+                WHERE date_trunc('month', called_at) = date_trunc('month', CURRENT_DATE)
+            ), 0) AS month,
             COUNT(*) FILTER (WHERE called_at::date = CURRENT_DATE) AS calls_today,
             COUNT(*) AS calls_total
         FROM api_usage
