@@ -2,9 +2,13 @@
 
 低成本、模块化、以资本保全为优先的 AI 加密货币量化交易终端，面向新加坡与马来西亚市场。
 
-当前源码包含本地网页终端、FastAPI 后端、公开行情和 Ollama 研究流程。项目目前提供源码安装，公网终端和 Windows 安装包尚待发布。
+当前源码包含本地网页终端、FastAPI 后端、公开行情和 Ollama 研究流程。终端在本机浏览器打开。
 
 ## 在 Windows 上打开终端
+
+Windows x64 安装包 `NightbrewSetup.exe` 包含网页、API 和公开行情依赖，可从开始菜单启动 TradingAI。下载与校验步骤见[部署指南](docs/DEPLOYMENT.md#2-releases-下载安装无需懂-git)。安装包也会作为通过测试的 Windows Installer 工作流产物提供。
+
+### 源码启动
 
 安装 Git、Python 3.11+ 和 Node.js 20+ 后，在命令提示符运行以下命令。
 

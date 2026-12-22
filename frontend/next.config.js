@@ -1,3 +1,5 @@
+const desktop = process.env.NIGHTBREW_DESKTOP_BUILD === "1";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -6,13 +8,15 @@ const nextConfig = {
   eslint: { ignoreDuringBuilds: true },
   // 把健康检查与 API 请求反向代理到 FastAPI（默认 127.0.0.1:8000）。
   // 生产部署可用 BACKEND_URL 环境变量覆盖；不要把后端直接暴露到公网。
-  async rewrites() {
-    const backend = process.env.BACKEND_URL || "http://127.0.0.1:8000";
-    return [
-      { source: "/health", destination: `${backend}/health` },
-      { source: "/api/:path*", destination: `${backend}/api/:path*` },
-    ];
-  },
+  ...(desktop ? { output: "export", trailingSlash: true } : {
+    async rewrites() {
+      const backend = process.env.BACKEND_URL || "http://127.0.0.1:8000";
+      return [
+        { source: "/health", destination: `${backend}/health` },
+        { source: "/api/:path*", destination: `${backend}/api/:path*` },
+      ];
+    },
+  }),
 };
 
 module.exports = nextConfig;
