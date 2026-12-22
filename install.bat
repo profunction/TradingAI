@@ -5,7 +5,7 @@ REM 仅创建 Python 虚拟环境与安装项目依赖；不下载大型模型�
 REM 模型必须由用户在看到硬件档位建议后，手动确认并执行 ollama pull。
 REM =============================================================================
 setlocal EnableExtensions EnableDelayedExpansion
-cd /d "%~dp0.."
+cd /d "%~dp0" || exit /b 3
 
 REM 管理员权限提示（非管理员也可继续，但部分系统级操作可能失败）
 net session >nul 2>&1
@@ -40,7 +40,7 @@ if not exist ".venv\Scripts\python.exe" (
   echo [跳过] .venv 已存在。
 )
 
-echo [4/6] 安装 Python 依赖（不安装可选重型依赖）
+echo [4/6] 安装 Python 依赖与 CCXT 公开行情支持
 call ".venv\Scripts\activate.bat"
 if errorlevel 1 (
   echo [错误] 激活虚拟环境失败。
@@ -51,14 +51,14 @@ if errorlevel 1 (
   echo [错误] 升级 pip 失败。
   exit /b 5
 )
-python -m pip install -e .
+python -m pip install -e ".[exchange]"
 if errorlevel 1 (
   echo [错误] 安装项目依赖失败；请检查网络与 Python 环境。
   exit /b 6
 )
 
 echo [5/6] 检测硬件并输出本地模型档位建议
-python scripts\detect_hardware.py
+python -X utf8 scripts\detect_hardware.py
 if errorlevel 1 (
   echo [错误] 硬件检测失败；请记录输出后手工排查。
   exit /b 7
@@ -81,6 +81,10 @@ if errorlevel 1 (
 
 if not exist ".env" (
   copy /Y ".env.example" ".env" >nul
+  if errorlevel 1 (
+    echo [错误] 无法创建 .env。
+    exit /b 8
+  )
   echo [完成] 已生成 .env 模板；请确认其中 API Key 全部留空、LIVE_TRADING_ENABLED=false。
 ) else (
   echo [提示] .env 已存在，未覆盖；请手动核对安全默认值。

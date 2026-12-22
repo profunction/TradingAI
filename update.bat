@@ -5,7 +5,7 @@ REM 顺序：停止服务 → 备份数据库与配置 → 拉取更新 → 重�
 REM 从 GitHub Releases 安装（无 Git）的用户：请下载新安装包后运行，勿用本脚本。
 REM =============================================================================
 setlocal EnableExtensions EnableDelayedExpansion
-cd /d "%~dp0.."
+cd /d "%~dp0" || exit /b 2
 
 net session >nul 2>&1
 if errorlevel 1 echo [提示] 非管理员会话；更新数据库备份可能需要更高权限。

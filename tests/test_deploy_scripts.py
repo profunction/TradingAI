@@ -188,7 +188,8 @@ class ScriptAndWorkflowGuardTests(unittest.TestCase):
 
     def test_start_stop_update_uninstall_guards(self) -> None:
         start = self._read("start.bat")
-        self.assertIn("uvicorn backend.app.main:app", start)
+        self.assertIn('".venv\\Scripts\\python.exe" -m uvicorn backend.app.main:app', start)
+        self.assertIn("--hostname 127.0.0.1 --port 3000", start)
         self.assertIn("127.0.0.1:8000", start)
         self.assertIn("Live", start)
 

@@ -6,7 +6,6 @@ scripts/migrate_sessions_to_pg.py 在 5432 上执行并对账验证。
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -14,55 +13,57 @@ import pytest
 from backend.app.storage import session_pg
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_REAL_SESSION = _REPO_ROOT / "var" / "sessions" / "RES-bfa745c0527c.json"
-_FIXTURES = _REPO_ROOT / "var" / "sessions" / "_test_fixtures"
-
 
 @pytest.fixture
-def real_snapshot() -> dict:
-    """唯一保留在生产存档目录的真实 Ollama 会话。"""
-    return json.loads(_REAL_SESSION.read_text(encoding="utf-8"))
+def research_snapshot() -> dict:
+    """独立的合成会话，仅用于测试迁移契约。"""
+    return {
+        "session_id": "RES-test-archive",
+        "mode": "FREE",
+        "status": "COMPLETED",
+        "result": {"status": "NO_TRADE"},
+        "disclaimer": "Synthetic test data",
+        "started_at": "2026-01-01T12:00:00Z",
+        "finished_at": "2026-01-01T12:01:00Z",
+        "records": [
+            {
+                "agent_id": f"agent-{agent}",
+                "model_id": f"model-{agent}",
+                "stage": stage,
+                "output_tokens": 250,
+                "actual_cost_sgd": "0" if agent % 2 else 0,
+            }
+            for stage in ("LOAD", "RETRIEVE", "ANALYZE", "DEBATE", "VOTE", "FINALIZE")
+            for agent in range(5)
+        ],
+        "votes": [{"decision": vote} for vote in ("REJECT", "REJECT", "REJECT", "WAIT", "WAIT")],
+    }
 
 
-# ---------------------------------------------------------------------------
-# 真实会话契约
-# ---------------------------------------------------------------------------
-
-def test_real_session_is_a_complete_audit_record(real_snapshot):
-    records = real_snapshot["records"]
-    assert len(records) == 30                      # 6 阶段 × 5 Agent
-    assert len({r["agent_id"] for r in records}) == 5
-    assert len({r["model_id"] for r in records}) == 5   # 5 个不同模型家族
-    assert len(real_snapshot["votes"]) == 5
-    assert sum(r["output_tokens"] for r in records) == 8038
-    # 存档把 Decimal 序列化成了字符串 "0"，必须用 Decimal 归一化后判断
-    assert all(session_pg._as_decimal(r["actual_cost_sgd"]) == 0 for r in records)
+def test_complete_audit_snapshot_passes_validation(research_snapshot):
+    assert session_pg.validate_snapshot(research_snapshot) == []
+    assert session_pg.detect_fixture(research_snapshot) is None
 
 
-def test_real_session_passes_validation(real_snapshot):
-    assert session_pg.validate_snapshot(real_snapshot) == []
-    assert session_pg.detect_fixture(real_snapshot) is None
-
-
-def test_completed_is_not_a_decision_state(real_snapshot):
+def test_completed_is_not_a_decision_state(research_snapshot):
     """COMPLETED 是运行态，不能塞进 status；取值必须来自 result.status。"""
-    status, source, final = session_pg.resolve_status(real_snapshot)
+    status, source, final = session_pg.resolve_status(research_snapshot)
     assert status == "NO_TRADE"
     assert source == "COMPLETED"
     assert final == "NO_TRADE"
     assert status in session_pg.DECISION_STATES
 
 
-def test_failed_and_blocked_running_states(real_snapshot):
-    failed = {**real_snapshot, "status": "FAILED", "result": None}
+def test_failed_and_blocked_running_states(research_snapshot):
+    failed = {**research_snapshot, "status": "FAILED", "result": None}
     assert session_pg.resolve_status(failed)[:2] == ("CANCELLED", "FAILED")
-    blocked = {**real_snapshot, "status": "BLOCKED"}
+    blocked = {**research_snapshot, "status": "BLOCKED"}
     assert session_pg.resolve_status(blocked)[:2] == ("BLOCK", "BLOCKED")
 
 
-def test_completed_with_unknown_result_is_rejected(real_snapshot):
+def test_completed_with_unknown_result_is_rejected(research_snapshot):
     """result.status 不合法时拒绝猜测，绝不编一个决策态。"""
-    bad = {**real_snapshot, "result": {"status": "WHATEVER"}}
+    bad = {**research_snapshot, "result": {"status": "WHATEVER"}}
     with pytest.raises(session_pg.SnapshotRejected, match="不是合法决策态"):
         session_pg.resolve_status(bad)
 
@@ -94,9 +95,8 @@ def test_unknown_vote_is_never_silently_dropped():
         session_pg.normalize_decision("MAYBE")
 
 
-def test_real_vote_set_is_preserved(real_snapshot):
-    original = sorted(v["decision"] for v in real_snapshot["votes"])
-    # 真实票型：2×WAIT + 3×REJECT；不是 5 票全 APPROVE（那是 mock）
+def test_vote_set_is_preserved(research_snapshot):
+    original = sorted(v["decision"] for v in research_snapshot["votes"])
     assert original == ["REJECT", "REJECT", "REJECT", "WAIT", "WAIT"]
     normalized = [session_pg.normalize_decision(v)[0]
                   for v in sorted(original)]
@@ -107,13 +107,23 @@ def test_real_vote_set_is_preserved(real_snapshot):
 # mock 隔离
 # ---------------------------------------------------------------------------
 
-def test_every_mock_fixture_is_detected():
-    files = sorted(_FIXTURES.glob("*.json"))
-    assert len(files) == 7
-    for path in files:
-        snapshot = json.loads(path.read_text(encoding="utf-8"))
-        assert session_pg.detect_fixture(snapshot) is not None, path.name
-        assert session_pg.validate_snapshot(snapshot), path.name
+@pytest.mark.parametrize(
+    ("record_overrides", "finished_at", "reason"),
+    [
+        ({"model_id": "mock-a0"}, None, "fake agent model_id"),
+        ({"summary": "isolated:a0"}, None, "isolated:"),
+        ({"output_tokens": 4}, None, "output tokens"),
+        ({}, "2026-01-01T12:00:00.002Z", "内完成"),
+    ],
+)
+def test_mock_fixture_is_rejected(research_snapshot, record_overrides, finished_at, reason):
+    for record in research_snapshot["records"]:
+        record.update(record_overrides)
+    if finished_at is not None:
+        research_snapshot["finished_at"] = finished_at
+
+    assert reason in session_pg.detect_fixture(research_snapshot)
+    assert any(reason in problem for problem in session_pg.validate_snapshot(research_snapshot))
 
 
 def test_incomplete_session_is_not_written_to_postgres(monkeypatch):
@@ -135,7 +145,7 @@ def test_incomplete_session_is_not_written_to_postgres(monkeypatch):
     assert free_research._persist_to_postgres(incomplete) is None
 
 
-def test_decimal_cost_normalization_handles_mixed_types(real_snapshot):
+def test_decimal_cost_normalization_handles_mixed_types(research_snapshot):
     """存档里 actual_cost_sgd 混有 int / str，必须统一成 Decimal。"""
     from decimal import Decimal
 
@@ -143,7 +153,7 @@ def test_decimal_cost_normalization_handles_mixed_types(real_snapshot):
     assert session_pg._as_decimal("0.00015395") == Decimal("0.00015395")
     assert session_pg._as_decimal(None) == Decimal(0)
     assert session_pg._as_decimal("not-a-number") == Decimal(0)
-    for rec in real_snapshot["records"]:
+    for rec in research_snapshot["records"]:
         assert isinstance(session_pg._as_decimal(rec["actual_cost_sgd"]), Decimal)
 
 
